@@ -384,6 +384,82 @@
     return { did, msg };
   }
 
+  /* ---- Seri port (Web Serial) yardımcıları ---- */
+
+  const CONNECT_TIMEOUT_MS = 60000;
+
+  const CAUSE_BUSY = 'Port başka bir yerde açık: bu sayfanın diğer sekmeleri/pencereleri veya başka bir program (terminal, HTCommander, resmî uygulama) tutuyor olabilir. Bu sayfada "Bağlantıyı kes"e basın, bu sayfanın diğer sekmelerini kapatın; olmazsa Chrome\'u tamamen kapatıp yeniden açın.';
+  const CAUSE_WRONG = 'Yanlış COM portu seçilmiş olabilir: Windows\'ta iki Bluetooth COM portu bulunur, biri "giden" biri "gelen". Yalnız giden olan telsize bağlanır. Listedeki diğer Bluetooth COM portunu deneyin ("Başka port seç").';
+  const CAUSE_PHONE = 'Telsiz telefona veya başka bir uygulamaya bağlı olabilir (telsiz aynı anda tek seri istemci kabul eder). Onların Bluetooth\'unu veya uygulamasını kapatın, telsizi kapatıp açın.';
+  const CAUSE_STALE = 'Telsiz yeniden başladıysa eski bağlantı bayat kalmış olabilir. Windows\'ta eşleşmeyi ve giden COM portunu kontrol edin (Ayarlar → Bluetooth ve cihazlar → Diğer Bluetooth ayarları → COM Bağlantı Noktaları); gerekirse eşleşmeyi silip yeniden ekleyin.';
+
+  /**
+   * Web Serial hatasını okunaklı Türkçe açıklamaya çevirir. phase: 'pick' (requestPort) veya 'open' (port.open ve sonrası).
+   * → { kind, title, detail, causes[] }; kind: cancel | timeout | lost | invalid-state | security | not-found | open
+   */
+  function explainPortError(e, phase) {
+    const name = (e && e.name) || 'Error';
+    const msg = (e && e.message) || String(e);
+    const detail = (name !== 'Error' ? name + ': ' : '') + msg;
+    const mk = (kind, title, causes) => ({ kind, title, detail, causes });
+    if (name === 'NotFoundError' && phase === 'pick') return mk('cancel', 'Port seçilmedi.', []);
+    if (name === 'TimeoutError') return mk('timeout', 'Bluetooth bağlantısı zamanında kurulamadı.', [
+      'Telsiz kapalı, menzil dışında veya Bluetooth\'u kapalı olabilir. Telsizi açın, bilgisayara yaklaştırın ve tekrar deneyin.',
+      CAUSE_PHONE, CAUSE_WRONG, CAUSE_STALE,
+      'Bağlantı bazen uzun sürer; hemen tekrar deneyince çoğu zaman kurulur.',
+    ]);
+    if (name === 'ConnectionLost') return mk('lost', 'Bağlantı koptu.', [
+      'Telsiz kapanmış, yeniden başlamış veya menzil dışına çıkmış olabilir. Telsizi kontrol edip yeniden "Bağlan"a basın.',
+      CAUSE_PHONE, CAUSE_STALE,
+    ]);
+    if (name === 'InvalidStateError') return mk('invalid-state', 'Port bu tarayıcıda zaten açık görünüyor.', [
+      'Bu sayfanın başka bir sekmesi veya penceresi portu tutuyor olabilir. Diğer sekmeleri kapatın, bu sayfada "Bağlantıyı kes"e basın, olmazsa Chrome\'u yeniden başlatın.',
+      CAUSE_STALE,
+    ]);
+    if (name === 'SecurityError' || name === 'NotAllowedError') return mk('security', 'Tarayıcı bu sayfaya seri port izni vermedi.', [
+      'Sayfa HTTPS veya localhost üzerinden açılmalıdır (file:// çalışmayabilir).',
+      'Adres çubuğundaki site ayarlarından seri port iznini kontrol edin; kurumsal bir ilke Web Serial\'i kapatmış olabilir.',
+    ]);
+    if (name === 'NotFoundError') return mk('not-found', 'Port bulunamadı.', [
+      'Cihaz çıkarılmış veya eşleşme silinmiş olabilir. ' + CAUSE_STALE,
+      CAUSE_WRONG,
+    ]);
+    return mk('open', 'Port açılamadı.', [CAUSE_BUSY, CAUSE_WRONG, CAUSE_PHONE, CAUSE_STALE]);
+  }
+
+  /**
+   * port.open'ı zaman aşımıyla çalıştırır. Süre dolarsa portu kapatmayı dener ve name='TimeoutError' ile reddeder;
+   * açma sonradan başarılı olursa port hemen kapatılır (kaynak sızıntısı olmasın). onTick(geçen saniye) her saniye çağrılır.
+   */
+  async function openPort(port, options, timeoutMs, onTick) {
+    timeoutMs = timeoutMs || CONNECT_TIMEOUT_MS;
+    const started = Date.now();
+    let timedOut = false, timer = null, ticker = null;
+    const opening = Promise.resolve().then(() => port.open(options));
+    opening.then(() => { if (timedOut) Promise.resolve().then(() => port.close()).catch(() => {}); }, () => {});
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        const e = new Error('Bağlantı ' + Math.round(timeoutMs / 1000) + ' sn içinde kurulamadı');
+        e.name = 'TimeoutError';
+        reject(e);
+      }, timeoutMs);
+    });
+    if (onTick) ticker = setInterval(() => onTick(Math.floor((Date.now() - started) / 1000)), 1000);
+    try { await Promise.race([opening, timeout]); }
+    catch (e) {
+      if (timedOut) { try { await port.close(); } catch (_) { /* açma sürüyor olabilir; geç tamamlanırsa yukarıda kapanır */ } }
+      throw e;
+    } finally { clearTimeout(timer); clearInterval(ticker); }
+  }
+
+  /** Okuyucu/yazıcı kilitlerini bırakır ve portu kapatmayı dener; hiçbir adım hata fırlatmaz. */
+  async function closeSerial(h) {
+    try { if (h.reader) { await h.reader.cancel(); h.reader.releaseLock(); } } catch (e) {}
+    try { if (h.writer) h.writer.releaseLock(); } catch (e) {}
+    try { if (h.port) await h.port.close(); } catch (e) {}
+  }
+
   /* ---- Sahte telsiz ---- */
 
   const synth = (seed, n) => Uint8Array.from({ length: n }, (_, i) => (seed * 7 + i * 13 + 1) & 0xff);
@@ -460,6 +536,6 @@
     toHex, fromHex, buildFrame, FrameParser, validateName, parseDid, withModel,
     parseDevInfo, validateMsg, buildMsgPayload, parseMsg, isReadAllowed,
     makeRestoreJson, makeBackupJson, parseBackupFile,
-    Radio, createSimulator, defaultBlob,
+    Radio, createSimulator, defaultBlob, CONNECT_TIMEOUT_MS, explainPortError, openPort, closeSerial,
   };
 });

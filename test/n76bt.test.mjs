@@ -278,3 +278,74 @@ test('yedek dosyaları: geri alma JSON ↔ ayrıştırma; tam yedek de geri alma
   assert.throws(() => N.parseBackupFile('{"get_msg_payload":"zz"}'), /onaltılık/);
   assert.throws(() => N.parseBackupFile('not json'));
 });
+
+/* ---- Seri port bağlantı hataları ---- */
+
+const domErr = (name, message) => Object.assign(new Error(message), { name });
+
+test('port hata açıklaması: Chrome\'un "Failed to open serial port" hatası olası nedenleri sıralar', () => {
+  const i = N.explainPortError(domErr('NetworkError', "Failed to execute 'open' on 'SerialPort': Failed to open serial port."), 'open');
+  assert.equal(i.kind, 'open');
+  assert.match(i.detail, /^NetworkError: Failed to execute 'open'/);
+  assert.equal(i.causes.length, 4);
+  const all = i.causes.join('\n');
+  assert.match(all, /diğer sekmeleri/);           // başka sekme/program
+  assert.match(all, /Chrome'u tamamen kapatıp/);
+  assert.match(all, /"giden" biri "gelen"/);       // yanlış COM
+  assert.match(all, /telefona veya başka bir uygulamaya/);
+  assert.match(all, /eşleşmeyi ve giden COM portunu/);
+});
+
+test('port hata açıklaması: iptal, zaman aşımı, kopma, zaten açık, izin, bulunamadı', () => {
+  assert.equal(N.explainPortError(domErr('NotFoundError', 'No port selected by the user.'), 'pick').kind, 'cancel');
+  assert.deepEqual(N.explainPortError(domErr('NotFoundError', 'x'), 'pick').causes, []);
+  assert.equal(N.explainPortError(domErr('NotFoundError', 'x'), 'open').kind, 'not-found');
+  assert.equal(N.explainPortError(domErr('TimeoutError', 'x'), 'open').kind, 'timeout');
+  assert.equal(N.explainPortError(domErr('ConnectionLost', 'x'), 'open').kind, 'lost');
+  assert.equal(N.explainPortError(domErr('InvalidStateError', 'The port is already open.'), 'open').kind, 'invalid-state');
+  assert.equal(N.explainPortError(domErr('SecurityError', 'x'), 'pick').kind, 'security');
+  assert.equal(N.explainPortError(new Error('bilinmeyen'), 'open').kind, 'open');
+  assert.equal(N.explainPortError(undefined, 'open').kind, 'open');
+});
+
+test('openPort: başarı, hata aynen iletilir ve kapatma denenmez', async () => {
+  const calls = [];
+  const ok = { open: async o => { calls.push(['open', o.baudRate]); }, close: async () => calls.push(['close']) };
+  await N.openPort(ok, { baudRate: 115200 }, 500);
+  assert.deepEqual(calls, [['open', 115200]]);
+  const err = domErr('NetworkError', 'Failed to open serial port.');
+  const bad = { open: () => Promise.reject(err), close: async () => calls.push(['close']) };
+  await assert.rejects(N.openPort(bad, {}, 500), e => e === err);
+  const sync = { open: () => { throw domErr('InvalidStateError', 'The port is already open.'); }, close: async () => calls.push(['close']) };
+  await assert.rejects(N.openPort(sync, {}, 500), /already open/);
+  assert.deepEqual(calls, [['open', 115200]]);
+});
+
+test('openPort: zaman aşımı TimeoutError verir, portu kapatmayı dener, geç açılırsa yine kapatır', async () => {
+  let release, closes = 0;
+  const port = {
+    open: () => new Promise(r => { release = r; }),
+    close: async () => { closes++; throw domErr('InvalidStateError', 'açma sürüyor'); },   // açma sürerken close hata verebilir
+  };
+  const t0 = Date.now(); const ticks = [];
+  await assert.rejects(N.openPort(port, {}, 1150, s => ticks.push(s)), e => e.name === 'TimeoutError' && /sn içinde kurulamadı/.test(e.message));
+  assert.ok(Date.now() - t0 >= 1100);
+  assert.deepEqual(ticks, [1]);
+  assert.equal(closes, 1);
+  release();                            // açma sonradan tamamlanır → port bırakılmaz
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(closes, 2);
+});
+
+test('closeSerial: kilitleri bırakır, portu kapatır, hata fırlatmaz', async () => {
+  const log = [];
+  await N.closeSerial({
+    reader: { cancel: async () => log.push('cancel'), releaseLock: () => log.push('rel-r') },
+    writer: { releaseLock: () => { log.push('rel-w'); throw new Error('x'); } },
+    port: { close: async () => { log.push('close'); throw domErr('InvalidStateError', 'x'); } },
+  });
+  assert.deepEqual(log, ['cancel', 'rel-r', 'rel-w', 'close']);
+  await N.closeSerial({ reader: null, writer: null, port: null });
+  await N.closeSerial({ reader: { cancel: () => Promise.reject(new Error('x')), releaseLock() {} }, port: { close: async () => log.push('close2') } });
+  assert.equal(log.at(-1), 'close2');
+});

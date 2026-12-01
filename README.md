@@ -50,6 +50,21 @@ Ad kuralları: 1–16 karakter; `A-Z a-z 0-9`, boşluk, `-` ve `_`. Mesaj kurall
 - Telsizdeki ilk açılış mesajı boşsa veya ASCII dışı bayt içeriyorsa "İlk değere dön" mesaj için kapalıdır.
 - Ya da adı/mesajı elle yazın.
 
+## Sorun giderme
+
+**"Bağlanamadı: Failed to execute 'open' on 'SerialPort': Failed to open serial port."** Tarayıcı COM portunu açamadı. Sayfa bu durumda olası nedenleri listeler; sırasıyla:
+
+1. **Port başka yerde açık.** Bu sayfanın başka bir sekmesi/penceresi, ya da başka bir program (terminal, HTCommander, resmî uygulama) portu tutuyor olabilir. Bu sayfada **Bağlantıyı kes**'e basın, bu sayfanın diğer sekmelerini kapatın; olmazsa Chrome'u tamamen kapatıp yeniden açın. (PowerShell'de port açılıyorsa port başka bir programda değil demektir; tarayıcıdaki eski bir sekme/oturum olasılığına bakın.)
+2. **Yanlış COM portu.** Windows'ta iki Bluetooth COM portu olur: biri **giden** (outgoing), biri **gelen** (incoming). Yalnız giden olan telsize bağlanır. Listedeki diğer portu deneyin: **Başka port seç…**
+3. **Telsiz başka bir istemciye bağlı.** Telefon/uygulama Bluetooth'unu veya uygulamasını kapatın, telsizi kapatıp açın (telsiz aynı anda tek seri istemci kabul eder).
+4. **Bayat bağlantı.** Telsiz yeniden başladıysa Windows'ta eşleşmeyi ve giden COM portunu kontrol edin (*Ayarlar → Bluetooth ve cihazlar → Diğer Bluetooth ayarları → COM Bağlantı Noktaları*); gerekirse eşleşmeyi silip yeniden ekleyin.
+
+Başarısız denemeden sonra sayfa port kilitlerini bırakıp portu kapatmayı dener ve düğmeleri yeniden açar; **Aynı portla tekrar dene** veya **Başka port seç…** ile aynı sayfada yeniden bağlanabilirsiniz.
+
+- **Bağlanırken geçen süre gösterilir** ("Bluetooth bağlantısı kuruluyor… 12 sn"). Bluetooth bağlantısı birkaç saniye, bazen yarım dakikaya kadar sürebilir; bu normaldir. 60 sn içinde kurulamazsa sayfa zaman aşımı bildirir ve portu kapatmayı dener.
+- **Port seçici iptal edilirse** sayfa yalnızca "Port seçilmedi." der.
+- **Bağlantı koparsa** (telsiz kapandı, menzil dışı, port kayboldu) sayfa arayüzü sıfırlar ve bunu bildirir; yeniden **Bağlan**'a basın.
+
 ## Güvenlik
 
 - Yazma, yedek dosyası indirilmeden ve risk kutusu işaretlenmeden açılmaz.

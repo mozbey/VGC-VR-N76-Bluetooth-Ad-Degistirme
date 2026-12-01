@@ -135,6 +135,8 @@ details.more summary { cursor: pointer; color: var(--brand-text); font-weight: 6
 .banner.warn { border-color: var(--warn); background: var(--warn-bg); }
 .banner:empty { display: none; }
 .steps-list { margin: 6px 0 0; padding-left: 20px; } .steps-list li { margin: 6px 0; }
+#connHelp .detail { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin: 4px 0 0; overflow-wrap: anywhere; }
+#connHelp .row { margin-top: 10px; }
 details.pre summary { cursor: pointer; font-weight: 700; font-size: 16px; }
 .sep { height: 1px; background: var(--line); margin: 16px 0; border: 0; }
 .sub { font-size: 14px; font-weight: 700; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
@@ -217,11 +219,20 @@ footer .ic { color: var(--brand); }
       <label><input type="radio" name="mode" value="sim">Simülatör (deneme, telsize dokunmaz)</label>
     </div>
     <p class="note warn" id="noSerial" hidden>Bu tarayıcıda Web Serial yok. Gerçek telsiz için masaüstünde Chrome veya Edge kullanın; simülatör her tarayıcıda çalışır.</p>
-    <p class="note">Bağlan'a basınca listeden telsize ait COM portunu seçin. Port açılırken Bluetooth bağlantısı kurulur, birkaç saniye sürebilir.</p>
+    <p class="note">Bağlan'a basınca listeden telsize ait COM portunu seçin (Windows'ta iki Bluetooth COM portu olur; telsize yalnız <b>giden</b> olan bağlanır). Port açılırken Bluetooth bağlantısı kurulur; birkaç saniye, bazen yarım dakikaya kadar sürebilir ve bu normaldir.</p>
     <div class="row">
       <button class="btn primary" id="connectBtn"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg> Bağlan</button>
       <button class="btn" id="disconnectBtn" disabled>Bağlantıyı kes</button>
       <span class="status" id="status" role="status">Bağlı değil</span>
+    </div>
+    <div id="connHelp" class="banner warn" role="alert" hidden>
+      <b id="connHelpTitle"></b>
+      <div class="detail" id="connHelpDetail"></div>
+      <ul class="steps-list" id="connHelpList"></ul>
+      <div class="row">
+        <button class="btn" id="retrySameBtn">Aynı portla tekrar dene</button>
+        <button class="btn" id="repickBtn">Başka port seç…</button>
+      </div>
     </div>
   </section>
 
@@ -467,39 +478,70 @@ function resetInfo() {
 }
 
 /* ---- bağlantı ---- */
-async function connect() {
-  busy = true; refresh(); setStatus($('status'), 'Bağlanıyor…');
+let lastPort = null;
+
+function hideConnHelp() { $('connHelp').hidden = true; }
+function showConnHelp(info) {
+  $('connHelpTitle').textContent = info.title;
+  $('connHelpDetail').textContent = info.detail;
+  const ul = $('connHelpList'); ul.innerHTML = '';
+  for (const c of info.causes) { const li = document.createElement('li'); li.textContent = c; ul.appendChild(li); }
+  $('retrySameBtn').hidden = !lastPort;
+  $('connHelp').hidden = false;
+}
+
+/** reusePort: son denenen portu yeniden aç; forcePick: simülatör seçili olsa bile port seçiciyi aç. */
+async function connect(reusePort, forcePick) {
+  busy = true; hideConnHelp(); refresh(); setStatus($('status'), 'Bağlanıyor…');
+  let phase = 'open';
   try {
-    if (mode() === 'sim') {
+    if (!reusePort && !forcePick && mode() === 'sim') {
       sim = N.createSimulator(N.defaultBlob('VR-N76'));
       radio = new N.Radio(sim.io); sim.radio = radio;
       log('Simülatör başlatıldı (gerçek telsize hiçbir şey gönderilmiyor).');
     } else {
-      port = await navigator.serial.requestPort();
-      log('Port açılıyor (Bluetooth bağlantısı kurulur, birkaç saniye sürebilir)…');
-      await port.open({ baudRate: 115200 });
+      if (reusePort) port = reusePort;
+      else { phase = 'pick'; port = await navigator.serial.requestPort(); phase = 'open'; }
+      lastPort = port;
+      const limit = Math.round(N.CONNECT_TIMEOUT_MS / 1000);
+      const tick = s => setStatus($('status'), 'Bluetooth bağlantısı kuruluyor… ' + s + ' sn (en çok ' + limit + ' sn sürebilir, bu normal olabilir)');
+      tick(0);
+      log('Port açılıyor (Bluetooth bağlantısı kurulur, en çok ' + limit + ' sn beklenir)…');
+      await N.openPort(port, { baudRate: 115200 }, N.CONNECT_TIMEOUT_MS, tick);
       writer = port.writable.getWriter();
-      radio = new N.Radio({ write: u8 => writer.write(u8) });
-      reader = port.readable.getReader();
+      const myRadio = radio = new N.Radio({ write: u8 => writer.write(u8) });
+      const rd = reader = port.readable.getReader();
       (async () => {
-        try { for (;;) { const { value, done } = await reader.read(); if (done) break; if (value) radio.feed(value); } }
-        catch (e) { if (radio) log('Okuma durdu: ' + e.message); }
+        let why = null;
+        try { for (;;) { const { value, done } = await rd.read(); if (done) { why = 'Seri port kapandı.'; break; } if (value) myRadio.feed(value); } }
+        catch (e) { why = 'Okuma durdu: ' + e.message; }
+        if (radio === myRadio && why) lost(why);
       })();
       log('Port açık.');
     }
     setStatus($('status'), 'Bağlı', 'ok');
   } catch (e) {
-    log('Bağlanamadı: ' + e.message); setStatus($('status'), 'Bağlanamadı: ' + e.message, 'bad');
+    const info = N.explainPortError(e, phase);
     await teardown();
+    if (info.kind === 'cancel') { log('Port seçilmedi.'); setStatus($('status'), 'Port seçilmedi.'); }
+    else { log('Bağlanamadı: ' + info.detail); setStatus($('status'), 'Bağlanamadı', 'bad'); showConnHelp(info); }
   } finally { busy = false; refresh(); }
+}
+
+/** Bağlantı çalışırken koptu (telsiz kapandı, port kayboldu, okuma durdu): arayüzü sıfırla ve bildir. */
+async function lost(why) {
+  if (!radio) return;
+  busy = true; refresh(); log(why);
+  await teardown();
+  busy = false; setStatus($('status'), 'Bağlantı koptu', 'bad');
+  showConnHelp(N.explainPortError(Object.assign(new Error(why), { name: 'ConnectionLost' }), 'open'));
+  refresh();
 }
 
 async function teardown() {
   radio = null; sim = null; didOrig = didCur = msgOrig = msgCur = null; backupSaved = false; foreign = false;
   written.name = written.msg = false;
-  try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) {}
-  try { if (writer) writer.releaseLock(); } catch (e) {}
-  try { if (port) await port.close(); } catch (e) {}
+  await N.closeSerial({ reader, writer, port });
   reader = writer = port = null;
   resetInfo();
   for (const id of ['backupDl', 'fullDl']) $(id).innerHTML = '';
@@ -627,8 +669,10 @@ async function writeMsg(text, label, status, chip, result, hint) {
   });
 }
 
-$('connectBtn').onclick = connect;
-$('disconnectBtn').onclick = async () => { busy = true; refresh(); await teardown(); busy = false; setStatus($('status'), 'Bağlı değil'); log('Bağlantı kesildi.'); refresh(); };
+$('connectBtn').onclick = () => connect();
+$('disconnectBtn').onclick = async () => { busy = true; hideConnHelp(); refresh(); await teardown(); busy = false; setStatus($('status'), 'Bağlı değil'); log('Bağlantı kesildi.'); refresh(); };
+$('retrySameBtn').onclick = () => { if (lastPort) connect(lastPort); };
+$('repickBtn').onclick = () => connect(null, true);
 $('readBtn').onclick = readNow;
 $('fullBtn').onclick = fullBackup;
 for (const id of ['newName', 'newMsg']) $(id).oninput = validate;
@@ -661,6 +705,9 @@ $('restoreFile').onchange = async ev => {
 
 $('noSerial').hidden = 'serial' in navigator;
 if (!('serial' in navigator)) { document.querySelector('input[name=mode][value=sim]').checked = true; }
+else navigator.serial.addEventListener('disconnect', ev => {
+  if (port && (ev.target === port || ev.port === port)) lost('Telsizin seri portu kayboldu (Bluetooth bağlantısı koptu veya telsiz kapandı).');
+});
 refresh();
 </script>
 </body>

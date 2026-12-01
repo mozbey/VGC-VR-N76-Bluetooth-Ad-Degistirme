@@ -1,20 +1,33 @@
-# VGC VR-N76 Bluetooth Adı Değiştirme
+# VGC VR-N76 Bluetooth Adı ve Açılış Mesajı
 
-VGC VR-N76 telsizinin Bluetooth adını (varsayılan `VR-N76`) bilgisayardan, tarayıcı üzerinden değiştirmek için araç.
+VGC VR-N76 telsizinin **Bluetooth adını** (varsayılan `VR-N76`) ve **açılış mesajını** bilgisayardan, tarayıcı üzerinden değiştirmek; telsiz bilgisini okumak ve **salt okunur tam yedek** almak için araç.
 
 **Sayfa:** https://mozbey.github.io/VGC-VR-N76-Bluetooth-Ad-Degistirme/
 
 > **TA2BI** ve **TA4OHN**'nin ortak çalışmasıdır.
 
+## Neler yapar
+
+| Adım | Ne | Telsize |
+|---|---|---|
+| 1 Bağlan | Bluetooth COM portu (Web Serial) veya simülatör | - |
+| 2 Telsiz bilgisi | Ürün, donanım, yazılım (firmware) numarası, Bluetooth adı, açılış mesajı | yalnız okur |
+| 3 Yedek | Yazma öncesi zorunlu küçük yedek + isteğe bağlı **tam yedek** (JSON) | yalnız okur |
+| 4 Bluetooth adı | Yeni ad yaz, geri oku, doğrula | yazar |
+| 5 Açılış mesajı | Yeni mesaj yaz (en çok 50 ASCII karakter), geri oku, doğrula | yazar |
+| 6 Geri alma | Oturumdaki ilk değere veya bir yedek dosyasına dön (ad ve mesaj ayrı) | yazar |
+
+**Tam yedek arşiv içindir.** 46 salt okunur komutun yanıtını (cihaz bilgisi, ayarlar, gelişmiş ayarlar, frekans aralığı, DID, PF, açılış mesajı, APRS yolu, 32 kanal, ses seviyesi, durum, konum) onaltılık olarak bir JSON dosyasına indirir. **Kanal ve ayarların geri yüklenmesi uygulanmadı**; yalnız Bluetooth adı ve açılış mesajı geri alınabilir.
+
 ## Proje hakkında
 
-Bu depo, VGC VR-N76 üzerinde yürütülen daha geniş bir inceleme çalışmasının **yalnız Bluetooth adı kısmını** içerir; başka bir şey paylaşılmamıştır.
+Bu depo, VGC VR-N76 üzerinde yürütülen daha geniş bir inceleme çalışmasının **yalnız Bluetooth adı, açılış mesajı ve salt okunur yedek** kısmını içerir; başka bir şey paylaşılmamıştır.
 
-Telsizin yayınladığı Bluetooth adı (Classic ve BLE) sabit bir metin değildir. Bluetooth çipindeki uygulama, her açılışta kalıcı belleğin `0xBD` kaydındaki ("DID") 16 baytlık **model** alanını okuyup yerel ad olarak uygular. Üreticinin kendi fabrika aracında "Device model" alanı da aynı kaydı yazar. Bu yüzden:
+Telsizin yayınladığı Bluetooth adı (Classic ve BLE) sabit bir metin değildir. Bluetooth çipindeki uygulama, her açılışta kalıcı belleğin `0xBD` kaydındaki ("DID") 16 baytlık **model** alanını okuyup yerel ad olarak uygular. Üreticinin kendi fabrika aracında "Device model" alanı da aynı kaydı yazar. Açılış mesajı da üreticinin kendi `SET_MSG` komutuyla yazılır. Bu yüzden:
 
 - Firmware değiştirilmez, imzaya dokunulmaz.
-- Yalnız model alanı değişir; cihaz kimliği, satıcı alanı, BD_ADDR ve eşleşme anahtarları aynı kalır.
-- Değişiklik kalıcıdır ve yeni ad telsiz **kapatılıp açılınca** görünür.
+- Yalnız model alanı (ve açılış mesajı) değişir; cihaz kimliği, satıcı alanı, BD_ADDR ve eşleşme anahtarları aynı kalır.
+- Değişiklik kalıcıdır; yeni Bluetooth adı telsiz **kapatılıp açılınca** görünür.
 - Her zaman geri alınabilir (yedek + "Geri alma").
 
 Sayfa telsizle, Windows'un Bluetooth **giden COM portu** üzerinden Web Serial ile konuşur. Teknik ayrıntı: [docs/PROTOKOL.md](docs/PROTOKOL.md).
@@ -24,24 +37,28 @@ Sayfa telsizle, Windows'un Bluetooth **giden COM portu** üzerinden Web Serial i
 1. Telsizi bilgisayarla Bluetooth'tan eşleştirin. Telefondaki resmî uygulamayı ve benzeri programları kapatın (telsiz aynı anda tek seri bağlantı kabul eder).
 2. Telsiz için bir **giden COM portu** olsun. Windows genellikle eşleştirmede kendisi oluşturur (Aygıt Yöneticisi → Bağlantı Noktaları: "Bluetooth bağlantısı üzerinden Standart Seri (COM…)"). Yoksa: *Ayarlar → Bluetooth ve cihazlar → Cihazlar → Diğer Bluetooth ayarları → COM Bağlantı Noktaları → Ekle → Giden*, telsizi seçin, hizmet olarak **SPP Dev**.
 3. **Chrome** veya **Edge** ile sayfayı açın (Firefox/Safari Web Serial desteklemez).
-4. **Bağlan** → telsizin COM portunu seçin → **Telsizden oku** → **yedeği indirin** → yeni adı yazın → **Adı yaz**.
-5. Telsizi kapatıp açın. Windows ve telefonlar eski adı önbellekten gösterebilir; taramayı yenileyin, gerekirse eşleşmeyi silip yeniden ekleyin.
+4. **Bağlan** → telsizin COM portunu seçin → **Telsizden oku** → **yedeği indirin** → yeni adı ve/veya mesajı yazın.
+5. Telsizi kapatıp açın. Windows ve telefonlar eski Bluetooth adını önbellekten gösterebilir; taramayı yenileyin, gerekirse eşleşmeyi silip yeniden ekleyin.
 
-Sayfadaki **Simülatör** modu telsize hiçbir şey göndermeden akışı denemenizi sağlar.
+Sayfadaki **Simülatör** modu telsize hiçbir şey göndermeden tüm akışı (okuma, tam yedek, yazma, geri alma) denemenizi sağlar. Simülatörün cihaz bilgisi, DID ve açılış mesajı gerçek biçimdedir; diğer okuma yanıtları yapay baytlardır.
 
-Ad kuralları: 1–16 karakter; `A-Z a-z 0-9`, boşluk, `-` ve `_`. Türkçe harf yok.
+Ad kuralları: 1–16 karakter; `A-Z a-z 0-9`, boşluk, `-` ve `_`. Mesaj kuralları: 1–50 karakter, yalnız yazdırılabilir ASCII. Türkçe harf (ş, ı, ğ…) ikisinde de yok.
 
 ### Geri alma
 
-- Sayfada **İlk değere dön** (aynı oturumdaki ilk okuma), ya da önceki oturumdan indirdiğiniz yedek dosyasıyla **Yedek dosyasından dön…**
-- Ya da adı elle `VR-N76` yazın.
+- Bluetooth adı ve açılış mesajı için ayrı ayrı: **İlk değere dön** (aynı oturumdaki ilk okuma) ya da önceki oturumdan indirdiğiniz yedek dosyasıyla **Yedek dosyasından dön…** Küçük yedek de tam yedek de kaynak olarak seçilebilir; dosyadaki ilgili alan yoksa işlem yapılmaz.
+- Telsizdeki ilk açılış mesajı boşsa veya ASCII dışı bayt içeriyorsa "İlk değere dön" mesaj için kapalıdır.
+- Ya da adı/mesajı elle yazın.
 
 ## Güvenlik
 
 - Yazma, yedek dosyası indirilmeden ve risk kutusu işaretlenmeden açılmaz.
-- Sayfa yalnız iki komut gönderebilir: `GET_DID` (okuma) ve `SET_DID` (yazma). `SET_DID` yalnız tam 34 baytlık ve kimlik ile satıcı alanları telsizden okunanla **aynı** olan yükleri kabul eder; aksi halde hiçbir şey göndermeden reddeder.
-- Yazma sonrası değer telsizden geri okunur ve karşılaştırılır. `SET_DID` hiçbir koşulda otomatik yeniden denenmez.
-- Telsiz uzunluk denetimi yapmaz; bu yüzden yük uzunluğu kodda sabitlenmiştir.
+- Sayfa yalnız **açık izin listesindeki** komutları gönderebilir: salt okunur komutlar (kesin yükleriyle) ve iki korumalı yazma, `SET_DID` ile `SET_MSG`. Listede olmayan hiçbir komut, grup veya yük gönderilemez; kütüphane düzeyinde reddedilir.
+- `SET_DID` yalnız tam 34 baytlık ve kimlik ile satıcı alanları telsizden okunanla **aynı** olan yükleri kabul eder.
+- `SET_MSG` yalnız `00000000` + ASCII(1–50) yükünü ve ancak mesaj o oturumda telsizden okunduktan sonra kabul eder.
+- Her yazmadan sonra değer telsizden geri okunur ve karşılaştırılır. Yazma komutları hiçbir koşulda otomatik yeniden denenmez.
+- Tam yedekte `READ_RF_CH` kanalları tek tek, art arda okunur; zaman aşımında yedek durur, devam etmez.
+- Telsiz `SET_DID` için uzunluk denetimi yapmaz; bu yüzden yük uzunluğu kodda sabitlenmiştir.
 
 ## Denenenler
 
@@ -51,9 +68,12 @@ Ad kuralları: 1–16 karakter; `A-Z a-z 0-9`, boşluk, `-` ve `_`. Türkçe har
 | `SET_DID` yazma + güç döngüsü (aynı çerçeveler, Python/WinRT aracıyla) | gerçek VR-N76'da doğrulandı: `TA2BI`, `TA2BI_N76` |
 | Yeni ad: BLE reklamı, iOS ve Android | görüldü |
 | Yeni adla resmî mobil uygulama bağlantısı, KISS/APRS (BLE TNC) | çalıştı |
+| `SET_MSG` ile açılış mesajı yazma (aynı çerçeve biçimi, Python aracıyla) | gerçek VR-N76'da yazıldı ve doğrulandı |
+| `GET_DEV_INFO`, `GET_MSG` ve tam yedekteki tüm salt okunur komutlar (kanal 0–31 dahil), Python sondasıyla | gerçek VR-N76'da yalnız okuma olarak doğrulandı |
+| Bu web sayfasının yeni yolları (telsiz bilgisi, açılış mesajı yazma/geri alma, tam yedek) | **yalnız simülatör ve birim testleriyle** doğrulandı; gerçek telsize bu sayfadan yazılmadı/okunmadı |
+| Bu web sayfasının Bluetooth adı yazma yolu | simülatör ve birim testleriyle doğrulandı; gerçek telsize bu sayfadan yazılmadı |
 | Windows Classic listesi | önbellek nedeniyle eski adı gösterebilir |
-| Bu web sayfasının yazma yolu | simülatör ve birim testleriyle doğrulandı; gerçek telsize bu sayfadan yazılmadı |
-| 10 karakterden uzun ad | gerçek telsizde denenmedi (üreticinin aracı 16 karaktere izin verir) |
+| 10 karakterden uzun ad; 50 karakterlik açılış mesajı; boş açılış mesajı | gerçek telsizde denenmedi (boş mesaj bu araçta yazılmaz) |
 
 Yalnız **tek bir VR-N76** üzerinde denenmiştir. Başka modeller için kullanmayın.
 
@@ -63,7 +83,7 @@ Yalnız **tek bir VR-N76** üzerinde denenmiştir. Başka modeller için kullanm
 node --test test/
 ```
 
-Protokol kütüphanesi ([n76bt.js](n76bt.js)) gerçek telsizden alınan bir yanıtı, `SET_DID` çerçevesinin bayt düzenini, bölünmüş akışı, ad doğrulamayı, koruma kurallarını ve sahte telsizle yazma/geri alma akışını sınar.
+Protokol kütüphanesi ([n76bt.js](n76bt.js)) gerçek telsizden alınan yanıtları (`GET_DID`, `GET_DEV_INFO`, `GET_MSG`), `SET_DID`/`SET_MSG` çerçeve ve yük düzenini (50 karakter sınırı, ASCII dışı reddi), bölünmüş akışı, izin listesi ve yazma korumalarını, kanalların art arda okunduğu tam yedeği, yedek dosyası biçimlerini ve sahte telsizle yazma/geri alma akışını sınar.
 
 ## Yerel çalıştırma
 
@@ -73,16 +93,16 @@ Web Serial güvenli bağlam ister; `file://` yerine yerel sunucu kullanın:
 python -m http.server 8000
 ```
 
-ve `http://localhost:8000` adresini açın.
+ve `http://localhost:8000` adresini açın. Sayfa dış kaynak (CDN, yazı tipi, görsel) yüklemez.
 
 ## Lisans ve atıf
 
 [MIT](LICENSE). Kullanmak, değiştirmek ve dağıtmak serbesttir; **TA2BI ve TA4OHN adları ile lisans metni korunmalıdır** (kopyalarda ve türev çalışmalarda "TA2BI ve TA4OHN çalışmasına dayanır" gibi bir atıf yeterlidir).
 
-Lisans yalnızca bu depodaki dosyalar için geçerlidir. Bu çalışma VGC veya telsizin üreticisiyle bağlantılı değildir; marka ve ürün adları sahiplerine aittir. Yazılım **hiçbir garanti olmadan**, kendi sorumluluğunuzda sunulur.
+Lisans yalnızca bu depodaki dosyalar için geçerlidir. Sayfa tasarımı DARD81 (Düzce Amatör Radyo ve Telsizciler Derneği) sitesinin renk paletinden esinlenmiştir; yalnız renkler kullanılmıştır, logo veya görsel alınmamıştır. Bu çalışma VGC, DARD81 veya telsizin üreticisiyle bağlantılı değildir; marka ve ürün adları sahiplerine aittir. Yazılım **hiçbir garanti olmadan**, kendi sorumluluğunuzda sunulur.
 
 ---
 
 ## English summary
 
-Browser tool (Web Serial, Chrome/Edge) to change the Bluetooth name of the **VGC VR-N76** radio through the PC's Bluetooth outgoing COM port. It rewrites the 16-byte *model* field of the radio's vendor PS key `0xBD` using the vendor's own GAIA `SET_DID` command (group 2, cmd 45); the radio applies it as its Bluetooth local name at the next power-up. No firmware modification. A backup is mandatory before writing, the written value is read back and verified, and the tool can restore the original name. Joint work of **TA2BI** and **TA4OHN**, MIT licensed (keep the attribution). Use at your own risk; tested on a single VR-N76.
+Browser tool (Web Serial, Chrome/Edge) for the **VGC VR-N76** radio, over the PC's Bluetooth outgoing COM port: change the Bluetooth name (16-byte *model* field of vendor PS key `0xBD`, GAIA `SET_DID`, group 2 cmd 45) and the boot message (`SET_MSG`, cmd 67: 4 zero bytes + up to 50 ASCII chars), show radio info (`GET_DEV_INFO`: product, hardware, firmware), and download a **read-only full backup** (46 allow-listed read commands incl. channels 0–31, read one at a time). The full backup is for archiving only; restoring channels/settings is **not** implemented, only the Bluetooth name and boot message have a restore. Only allow-listed commands can be sent; every write needs a downloaded backup and a risk confirmation, is read back and verified, and is never retried. Verification: `SET_MSG`/`SET_DID` and the read-only probes were run on a real VR-N76 with a Python tool; the new web paths are verified with the built-in simulator and unit tests only. Joint work of **TA2BI** and **TA4OHN**, MIT licensed (keep the attribution). Use at your own risk; tested on a single VR-N76.

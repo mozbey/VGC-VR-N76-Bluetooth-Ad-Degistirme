@@ -1,5 +1,5 @@
 /*
- * VGC VR-N76 Bluetooth adı değiştirme — protokol kütüphanesi
+ * VGC VR-N76 Bluetooth adı ve açılış mesajı — protokol kütüphanesi
  * Telif (c) 2026 TA2BI ve TA4OHN — MIT lisansı (bkz. LICENSE).
  *
  * Telsizin Bluetooth adı, kalıcı PS anahtarı 0xBD'nin ("DID" kaydı) 34 baytlık değerindeki
@@ -7,8 +7,13 @@
  * ile yazılır; GET_DID (komut 54) ile okunur. Yeni ad bir sonraki güç döngüsünde uygulanır.
  *
  * DID değeri (34 bayt):  [0..15] id16 · [16..31] model (ad, NUL dolgulu) · [32..33] satıcı (u16, BE)
+ * Açılış mesajı:         SET_MSG (67) yükü = 4 sıfır bayt + ASCII metin (en çok 50); GET_MSG (68) yanıtı aynı biçim,
+ *                        sonunda NUL olabilir.
  * GAIA çerçevesi:        FF 01 <bayrak> <uzunluk> <grup:2 BE> <komut:2 BE> <yük>
  * Yanıt:                 komut | 0x8000, yük = <durum:1> <veri>
+ *
+ * Telsize yalnız açık izin listesindeki komutlar gidebilir: salt okunur komutlar ve iki korumalı yazma
+ * (SET_DID, SET_MSG). Başka hiçbir komut gönderilemez.
  *
  * Hem tarayıcıda (window.N76BT) hem Node'da (require / import) çalışır.
  */
@@ -20,13 +25,31 @@
   'use strict';
 
   const GROUP_BASIC = 0x0002;
+  const CMD_GET_DEV_ID = 1;
+  const CMD_GET_REG_TIMES = 3;
+  const CMD_GET_DEV_INFO = 4;
+  const CMD_READ_SETTINGS = 10;
+  const CMD_READ_RF_CH = 13;
+  const CMD_GET_HT_STATUS = 20;
+  const CMD_GET_VOLUME = 22;
+  const CMD_READ_ADVANCED_SETTINGS = 29;
+  const CMD_READ_FREQ_RANGE = 39;
   const CMD_SET_DID = 45;
   const CMD_GET_DID = 54;
+  const CMD_GET_PF = 55;
+  const CMD_READ_ADVANCED_SETTINGS2 = 63;
+  const CMD_SET_MSG = 67;
+  const CMD_GET_MSG = 68;
+  const CMD_GET_APRS_PATH = 72;
+  const CMD_GET_POSITION = 76;
   const DID_LEN = 34;
   const ID_END = 16;       // id16: [0, 16)
   const MODEL_END = 32;    // model: [16, 32), satıcı: [32, 34)
   const NAME_MAX = 16;
   const NAME_RE = /^[0-9A-Za-z_ -]+$/;
+  const MSG_HEADER = 4;    // SET_MSG / GET_MSG: yükün başındaki sıfır baytlar
+  const MSG_MAX = 50;
+  const RF_CHANNELS = 32;
   const KNOWN_ID16 = '0001-0003-1';   // incelenen VR-N76'daki id16 (NUL'a kadar ASCII)
 
   const toHex = u8 => Array.from(u8, b => b.toString(16).padStart(2, '0')).join('');
@@ -42,9 +65,11 @@
     for (const b of u8) { if (b === 0) break; s += String.fromCharCode(b); }
     return s;
   };
+  const u8 = (...a) => Uint8Array.from(a);
+  const EMPTY = new Uint8Array(0);
 
   function buildFrame(group, cmd, payload) {
-    payload = payload || new Uint8Array(0);
+    payload = payload || EMPTY;
     if (payload.length > 255) throw new Error('Yük çok uzun');
     const f = new Uint8Array(8 + payload.length);
     f.set([0xFF, 0x01, 0x00, payload.length, group >> 8, group & 0xFF, cmd >> 8, cmd & 0xFF]);
@@ -81,6 +106,8 @@
     }
   }
 
+  /* ---- Bluetooth adı (DID) ---- */
+
   function validateName(name) {
     if (typeof name !== 'string' || name.length < 1) return 'Ad boş olamaz.';
     if (name.length > NAME_MAX) return 'Ad en çok ' + NAME_MAX + ' karakter olabilir.';
@@ -108,11 +135,109 @@
     return out;
   }
 
+  /* ---- Telsiz bilgisi (GET_DEV_INFO) ---- */
+
+  /** Yanıt verisi (durum baytı atılmış): satıcı(1) ürün(2 BE) donanım(1) yazılım(2 BE) + devamı. */
+  function parseDevInfo(data) {
+    if (!(data instanceof Uint8Array) || data.length < 6) throw new Error('Beklenmeyen GET_DEV_INFO uzunluğu');
+    return {
+      vendor: data[0],
+      product: (data[1] << 8) | data[2],
+      hw: data[3],
+      fw: (data[4] << 8) | data[5],
+      extra: toHex(data.subarray(6)),
+      raw: toHex(data),
+    };
+  }
+
+  /* ---- Açılış mesajı (SET_MSG / GET_MSG) ---- */
+
+  const isPrintableAscii = s => /^[\x20-\x7e]*$/.test(s);
+
+  function validateMsg(text) {
+    if (typeof text !== 'string' || text.length < 1) return 'Mesaj boş olamaz.';
+    if (text.length > MSG_MAX) return 'Mesaj en çok ' + MSG_MAX + ' karakter olabilir.';
+    if (!isPrintableAscii(text)) return 'Yalnız ASCII karakterler kullanılabilir (Türkçe harf ş, ı, ğ… yok).';
+    return null;
+  }
+
+  /** SET_MSG yükü: 4 sıfır bayt + ASCII metin. */
+  function buildMsgPayload(text) {
+    const err = validateMsg(text);
+    if (err) throw new Error(err);
+    const out = new Uint8Array(MSG_HEADER + text.length);
+    for (let i = 0; i < text.length; i++) out[MSG_HEADER + i] = text.charCodeAt(i);
+    return out;
+  }
+
+  function validateMsgPayload(p) {
+    if (!(p instanceof Uint8Array) || p.length <= MSG_HEADER) return 'SET_MSG yükü 4 sıfır bayt ve en az 1 karakter olmalı';
+    for (let i = 0; i < MSG_HEADER; i++) if (p[i] !== 0) return 'SET_MSG yükü 4 sıfır baytla başlamalı';
+    let s = '';
+    for (let i = MSG_HEADER; i < p.length; i++) s += String.fromCharCode(p[i]);
+    return validateMsg(s);
+  }
+
+  /**
+   * GET_MSG yanıt verisi (durum baytı atılmış): 4 sıfır bayt + metin (+ NUL). Metin, 4. bayttan sonraki ilk NUL'a kadardır.
+   * ascii=false: metin yazdırılabilir ASCII dışı bayt içeriyor (bu değer geri yüklenemez).
+   */
+  function parseMsg(data) {
+    if (!(data instanceof Uint8Array) || data.length < MSG_HEADER) throw new Error('Beklenmeyen GET_MSG uzunluğu');
+    for (let i = 0; i < MSG_HEADER; i++) if (data[i] !== 0) throw new Error('GET_MSG başlığı beklenmeyen değer içeriyor');
+    const text = asciiUntilNul(data.subarray(MSG_HEADER));
+    return { text, ascii: isPrintableAscii(text) };
+  }
+
+  /* ---- İzin listesi ---- */
+
+  const noPayload = p => p.length === 0;
+  /** Salt okunur komutlar: komut → yük denetimi. Yalnız bunlar (ve korumalı SET_DID/SET_MSG) gönderilebilir. */
+  const READ_ALLOW = {
+    [CMD_GET_DEV_ID]: noPayload,
+    [CMD_GET_REG_TIMES]: noPayload,
+    [CMD_GET_DEV_INFO]: p => p.length === 1 && p[0] === 3,
+    [CMD_READ_SETTINGS]: noPayload,
+    [CMD_READ_RF_CH]: p => p.length === 1 && p[0] < RF_CHANNELS,
+    [CMD_GET_HT_STATUS]: noPayload,
+    [CMD_GET_VOLUME]: noPayload,
+    [CMD_READ_ADVANCED_SETTINGS]: noPayload,
+    [CMD_READ_FREQ_RANGE]: noPayload,
+    [CMD_GET_DID]: noPayload,
+    [CMD_GET_PF]: noPayload,
+    [CMD_READ_ADVANCED_SETTINGS2]: noPayload,
+    [CMD_GET_MSG]: noPayload,
+    [CMD_GET_APRS_PATH]: noPayload,
+    [CMD_GET_POSITION]: noPayload,
+  };
+  const isReadAllowed = (cmd, payload) => Object.prototype.hasOwnProperty.call(READ_ALLOW, cmd) && READ_ALLOW[cmd](payload);
+
+  /** Tam yedeğin okuma planı (sıra önemli; kanallar tek tek, art arda okunur). */
+  const BACKUP_PLAN = (() => {
+    const plan = [
+      ['GET_DEV_INFO', CMD_GET_DEV_INFO, u8(3)],
+      ['GET_DEV_ID', CMD_GET_DEV_ID],
+      ['GET_REG_TIMES', CMD_GET_REG_TIMES],
+      ['READ_SETTINGS', CMD_READ_SETTINGS],
+      ['READ_ADVANCED_SETTINGS', CMD_READ_ADVANCED_SETTINGS],
+      ['READ_ADVANCED_SETTINGS2', CMD_READ_ADVANCED_SETTINGS2],
+      ['READ_FREQ_RANGE', CMD_READ_FREQ_RANGE],
+      ['GET_DID', CMD_GET_DID],
+      ['GET_PF', CMD_GET_PF],
+      ['GET_MSG', CMD_GET_MSG],
+      ['GET_APRS_PATH', CMD_GET_APRS_PATH],
+    ];
+    for (let ch = 0; ch < RF_CHANNELS; ch++) plan.push(['READ_RF_CH_' + ch, CMD_READ_RF_CH, u8(ch)]);
+    plan.push(['GET_VOLUME', CMD_GET_VOLUME], ['GET_HT_STATUS', CMD_GET_HT_STATUS], ['GET_POSITION', CMD_GET_POSITION]);
+    return plan.map(([name, cmd, payload]) => Object.freeze({ name, cmd, payload: payload || EMPTY }));
+  })();
+
   /**
    * Telsiz oturumu. io = { write(u8) → Promise }. Gelen baytları feed(u8) ile besleyin.
-   * Yalnız GET_DID ve SET_DID gönderilebilir. SET_DID yalnız bu oturumda okunan değerle
-   * id16 + satıcı alanları aynı olan, tam 34 baytlık yüklere izin verir.
-   * SET_DID asla otomatik yeniden denenmez.
+   * Gönderilebilenler: READ_ALLOW listesindeki okumalar, SET_DID ve SET_MSG.
+   * SET_DID yalnız bu oturumda okunan değerle id16 + satıcı alanları aynı olan, tam 34 baytlık yüklere izin verir.
+   * SET_MSG yalnız `00000000` + ASCII(1..50) yüküne ve ancak mesaj bu oturumda okunduktan sonra izin verir.
+   * Yazma komutları asla otomatik yeniden denenmez. Aynı anda tek istek sürer.
    */
   class Radio {
     constructor(io, timeoutMs) {
@@ -120,7 +245,8 @@
       this.timeoutMs = timeoutMs || 6000;
       this.parser = new FrameParser();
       this.pending = null;
-      this.baseline = null;
+      this.baseline = null;      // oturumdaki ilk GET_DID değeri
+      this.msgBaseline = null;   // oturumdaki ilk GET_MSG metni
     }
     feed(chunk) {
       for (const f of this.parser.push(chunk)) {
@@ -128,55 +254,190 @@
         if (p && f.group === p.group && f.cmd === (p.cmd | 0x8000)) { this.pending = null; clearTimeout(p.timer); p.resolve(f); }
       }
     }
-    _request(cmd, payload) {
-      if (this.pending) return Promise.reject(new Error('Önceki istek sürüyor'));
+    _guard(cmd, payload) {
+      if (cmd === CMD_SET_DID) {
+        if (!this.baseline) throw new Error('Önce telsizden okuyun');
+        if (!(payload instanceof Uint8Array) || payload.length !== DID_LEN) throw new Error('Yük tam ' + DID_LEN + ' bayt olmalı');
+        if (!eq(payload.subarray(0, ID_END), this.baseline.subarray(0, ID_END)) || !eq(payload.subarray(MODEL_END), this.baseline.subarray(MODEL_END)))
+          throw new Error('Yük, telsizin kimlik veya satıcı alanını değiştiriyor; reddedildi');
+      } else if (cmd === CMD_SET_MSG) {
+        if (this.msgBaseline === null) throw new Error('Önce telsizden okuyun');
+        const err = validateMsgPayload(payload);
+        if (err) throw new Error(err);
+      } else if (!isReadAllowed(cmd, payload)) {
+        throw new Error('Komut izin listesinde değil, gönderilmedi: ' + cmd);
+      }
+    }
+    async _request(cmd, payload) {
+      payload = payload || EMPTY;
+      this._guard(cmd, payload);
+      if (this.pending) throw new Error('Önceki istek sürüyor');
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => { this.pending = null; reject(new Error('Telsiz yanıt vermedi (zaman aşımı)')); }, this.timeoutMs);
         this.pending = { group: GROUP_BASIC, cmd, resolve, timer };
         this.io.write(buildFrame(GROUP_BASIC, cmd, payload)).catch(e => { this.pending = null; clearTimeout(timer); reject(e); });
       });
     }
+    async _data(cmd, payload, label) {
+      const f = await this._request(cmd, payload);
+      if (f.payload[0] !== 0) throw new Error(label + ' hata durumu: ' + f.payload[0]);
+      return f.payload.slice(1);
+    }
+
     async getDid() {
-      const f = await this._request(CMD_GET_DID);
-      if (f.payload[0] !== 0) throw new Error('GET_DID hata durumu: ' + f.payload[0]);
-      const blob = f.payload.slice(1);
+      const blob = await this._data(CMD_GET_DID, EMPTY, 'GET_DID');
       if (blob.length !== DID_LEN) throw new Error('Beklenmeyen DID uzunluğu: ' + blob.length + ' (34 bekleniyordu)');
       if (!this.baseline) this.baseline = blob.slice();
       return blob;
     }
     async setDid(blob) {
-      if (!this.baseline) throw new Error('Önce telsizden okuyun');
-      if (!(blob instanceof Uint8Array) || blob.length !== DID_LEN) throw new Error('Yük tam ' + DID_LEN + ' bayt olmalı');
-      if (!eq(blob.subarray(0, ID_END), this.baseline.subarray(0, ID_END)) || !eq(blob.subarray(MODEL_END), this.baseline.subarray(MODEL_END)))
-        throw new Error('Yük, telsizin kimlik veya satıcı alanını değiştiriyor; reddedildi');
-      const f = await this._request(CMD_SET_DID, blob);
-      if (f.payload[0] !== 0) throw new Error('SET_DID hata durumu: ' + f.payload[0]);
+      await this._data(CMD_SET_DID, blob, 'SET_DID');
       const back = await this.getDid();
       if (!eq(back, blob)) throw new Error('Geri okuma yazılan değerle uyuşmuyor');
       return back;
     }
+
+    async getDevInfo() {
+      return parseDevInfo(await this._data(CMD_GET_DEV_INFO, u8(3), 'GET_DEV_INFO'));
+    }
+
+    /** → { text, ascii, raw } (raw: durum baytı atılmış ham yanıt verisi) */
+    async getMsg() {
+      const raw = await this._data(CMD_GET_MSG, EMPTY, 'GET_MSG');
+      const m = parseMsg(raw);
+      if (this.msgBaseline === null) this.msgBaseline = m.text;
+      return { text: m.text, ascii: m.ascii, raw };
+    }
+    async setMsg(text) {
+      await this._data(CMD_SET_MSG, buildMsgPayload(text), 'SET_MSG');
+      const back = await this.getMsg();
+      if (back.text !== text) throw new Error('Geri okuma yazılan mesajla uyuşmuyor');
+      return back;
+    }
+
+    /**
+     * Tam yedek: BACKUP_PLAN'daki salt okunur komutları sırayla, tek tek okur.
+     * İlk hatada (ör. zaman aşımı) durur ve hataya o ana kadarki girdileri `partial` olarak ekler;
+     * geç gelen yanıtın sonraki kanala karışmaması için sürdürülmez.
+     */
+    async readBackup(onProgress) {
+      const entries = [];
+      const total = BACKUP_PLAN.length;
+      for (let i = 0; i < total; i++) {
+        const { name, cmd, payload } = BACKUP_PLAN[i];
+        if (onProgress) onProgress(i, total, name);
+        let f;
+        try { f = await this._request(cmd, payload); }
+        catch (e) { e.partial = entries; e.failedAt = name; throw e; }
+        entries.push({ name, group: GROUP_BASIC, cmd, request: toHex(payload), reply: toHex(f.payload) });
+      }
+      if (onProgress) onProgress(total, total, '');
+      return entries;
+    }
   }
 
-  /** Deneme için sahte telsiz: Radio.io olarak kullanılır, yanıtları radio.feed'e parçalı verir. */
-  function createSimulator(initialBlob) {
+  /* ---- Yedek dosyaları ---- */
+
+  function strip(entries, name) {
+    const e = entries.find(x => x.name === name);
+    if (!e || e.reply.length < 2 || e.reply.slice(0, 2) !== '00') return null;
+    return e.reply.slice(2);
+  }
+
+  /** Yazma öncesi zorunlu yedek (küçük): DID + açılış mesajı. msgRaw yoksa mesaj alanı yazılmaz. */
+  function makeRestoreJson(didBlob, msgRaw, meta) {
+    const d = parseDid(didBlob);
+    const o = {
+      arac: 'VGC VR-N76 Bluetooth Adi ve Acilis Mesaji (TA2BI, TA4OHN)',
+      format: 'vr-n76-geri-alma-1',
+      zaman: (meta && meta.zaman) || new Date().toISOString(),
+      get_did_payload: toHex(didBlob), id: d.id, model: d.model, vendor: d.vendor,
+    };
+    if (msgRaw) { o.get_msg_payload = toHex(msgRaw); o.acilis_mesaji = parseMsg(msgRaw).text; }
+    return JSON.stringify(o, null, 1);
+  }
+
+  /** Tam yedek (yalnız arşiv): tüm yanıtlar onaltılık, durum baytı dahil. DID ve mesaj alanları geri alma dosyası olarak da okunur. */
+  function makeBackupJson(entries, meta) {
+    const o = {
+      arac: 'VGC VR-N76 tam yedek, salt okunur (TA2BI, TA4OHN)',
+      format: 'vr-n76-tam-yedek-1',
+      zaman: (meta && meta.zaman) || new Date().toISOString(),
+      aciklama: 'Arşiv amaçlıdır. Kanal ve ayarların geri yüklenmesi desteklenmez; yalnız Bluetooth adı ve açılış mesajı geri alınabilir.',
+    };
+    const did = strip(entries, 'GET_DID');
+    if (did && did.length === DID_LEN * 2) o.get_did_payload = did;
+    const msg = strip(entries, 'GET_MSG');
+    if (msg !== null) o.get_msg_payload = msg;
+    o.komutlar = entries.map(e => ({ ad: e.name, grup: e.group, komut: e.cmd, istek: e.request, yanit: e.reply }));
+    return JSON.stringify(o, null, 1);
+  }
+
+  /** Yedek/geri alma dosyasından → { did: Uint8Array|null, msg: {text, ascii}|null }. Geçersizse hata verir. */
+  function parseBackupFile(text) {
+    const o = JSON.parse(text);
+    if (!o || typeof o !== 'object') throw new Error('Dosya bir yedek değil');
+    let did = null, msg = null;
+    if (o.get_did_payload != null) { did = fromHex(o.get_did_payload); parseDid(did); }
+    if (o.get_msg_payload != null) msg = parseMsg(fromHex(o.get_msg_payload));
+    if (!did && !msg) throw new Error('Dosyada Bluetooth adı veya açılış mesajı yok');
+    return { did, msg };
+  }
+
+  /* ---- Sahte telsiz ---- */
+
+  const synth = (seed, n) => Uint8Array.from({ length: n }, (_, i) => (seed * 7 + i * 13 + 1) & 0xff);
+  const DEV_INFO_REAL = fromHex('010103010096d06020540000');   // gerçek VR-N76 yanıt verisi
+
+  /**
+   * Deneme için sahte telsiz: Radio.io olarak kullanılır, yanıtları radio.feed'e parçalı verir.
+   * DID, DEV_INFO ve GET_MSG gerçek biçimdedir; diğer okumalar yapay sabit baytlardır (gerçek telsiz değerleri değil).
+   * opts.msg: başlangıç açılış mesajı. sim.requests: gelen istekler; sim.overlap: yanıt gelmeden yeni istek geldiyse true.
+   */
+  function createSimulator(initialBlob, opts) {
+    opts = opts || {};
     let blob = initialBlob.slice();
+    let msg = opts.msg !== undefined ? opts.msg : 'HOSGELDINIZ VR-N76';
     const parser = new FrameParser();
+    let inflight = 0;
+    const fixed = {
+      [CMD_GET_DEV_ID]: synth(1, 6), [CMD_GET_REG_TIMES]: synth(3, 4), [CMD_READ_SETTINGS]: synth(10, 24),
+      [CMD_READ_ADVANCED_SETTINGS]: synth(29, 20), [CMD_READ_ADVANCED_SETTINGS2]: synth(63, 16),
+      [CMD_READ_FREQ_RANGE]: synth(39, 8), [CMD_GET_PF]: synth(55, 12), [CMD_GET_APRS_PATH]: synth(72, 10),
+      [CMD_GET_VOLUME]: synth(22, 2), [CMD_GET_HT_STATUS]: synth(20, 4), [CMD_GET_POSITION]: synth(76, 12),
+    };
     const sim = {
       radio: null,
       writes: [],
+      requests: [],
+      overlap: false,
       get blob() { return blob.slice(); },
+      get msg() { return msg; },
       io: {
-        write(u8) {
-          sim.writes.push(u8.slice());
-          for (const f of parser.push(u8)) {
-            let status = 0, data = new Uint8Array(0);
+        write(bytes) {
+          sim.writes.push(bytes.slice());
+          for (const f of parser.push(bytes)) {
+            sim.requests.push({ group: f.group, cmd: f.cmd, payload: toHex(f.payload) });
+            if (inflight > 0) sim.overlap = true;
+            let status = 0, data = EMPTY;
             if (f.group !== GROUP_BASIC) status = 1;
             else if (f.cmd === CMD_GET_DID) data = blob;
             else if (f.cmd === CMD_SET_DID) { if (f.payload.length === DID_LEN) blob = f.payload.slice(); else status = 1; }
+            else if (f.cmd === CMD_GET_DEV_INFO) { if (f.payload.length === 1 && f.payload[0] === 3) data = DEV_INFO_REAL; else status = 1; }
+            else if (f.cmd === CMD_GET_MSG) {
+              data = new Uint8Array(MSG_HEADER + msg.length + 1);
+              for (let i = 0; i < msg.length; i++) data[MSG_HEADER + i] = msg.charCodeAt(i);
+            } else if (f.cmd === CMD_SET_MSG) {
+              if (f.payload.length > MSG_HEADER) msg = asciiUntilNul(f.payload.subarray(MSG_HEADER)); else status = 1;
+            } else if (f.cmd === CMD_READ_RF_CH) {
+              if (f.payload.length === 1 && f.payload[0] < RF_CHANNELS) data = Uint8Array.of(f.payload[0], ...synth(13 + f.payload[0], 24));
+              else status = 1;
+            } else if (fixed[f.cmd]) data = fixed[f.cmd];
             else status = 1;
             const reply = buildFrame(f.group, f.cmd | 0x8000, Uint8Array.of(status, ...data));
+            inflight++;
             // gerçek RFCOMM akışı gibi parçalı gelsin
-            setTimeout(() => { sim.radio.feed(reply.slice(0, 5)); sim.radio.feed(reply.slice(5)); }, 5);
+            setTimeout(() => { inflight--; sim.radio.feed(reply.slice(0, 5)); sim.radio.feed(reply.slice(5)); }, 5);
           }
           return Promise.resolve();
         },
@@ -194,7 +455,11 @@
   }
 
   return {
-    GROUP_BASIC, CMD_SET_DID, CMD_GET_DID, DID_LEN, NAME_MAX, KNOWN_ID16,
-    toHex, fromHex, buildFrame, FrameParser, validateName, parseDid, withModel, Radio, createSimulator, defaultBlob,
+    GROUP_BASIC, CMD_GET_DEV_INFO, CMD_SET_DID, CMD_GET_DID, CMD_SET_MSG, CMD_GET_MSG, CMD_READ_RF_CH,
+    DID_LEN, NAME_MAX, MSG_MAX, RF_CHANNELS, KNOWN_ID16, BACKUP_PLAN,
+    toHex, fromHex, buildFrame, FrameParser, validateName, parseDid, withModel,
+    parseDevInfo, validateMsg, buildMsgPayload, parseMsg, isReadAllowed,
+    makeRestoreJson, makeBackupJson, parseBackupFile,
+    Radio, createSimulator, defaultBlob,
   };
 });

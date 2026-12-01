@@ -78,3 +78,203 @@ test('zaman aşımı', async () => {
   const radio = new N.Radio({ write: () => Promise.resolve() }, 50);
   await assert.rejects(radio.getDid(), /zaman aşımı/);
 });
+
+/* ---- Telsiz bilgisi ---- */
+
+// Gerçek VR-N76: GET_DEV_INFO yanıt verisi (durum baytı atılmış)
+const REAL_DEV_INFO = '010103010096d06020540000';
+// Gerçek VR-N76: GET_MSG yanıt verisi: 4 sıfır bayt + "TA2BI_N76" + NUL
+const REAL_MSG = '0000000054413242495f4e373600';
+
+function session(opts) {
+  const sim = N.createSimulator(ORIGINAL, opts);
+  const radio = new N.Radio(sim.io, 500); sim.radio = radio;
+  return { sim, radio };
+}
+
+test('GET_DEV_INFO: istek çerçevesi ve gerçek yanıt çözümleme', async () => {
+  assert.equal(N.toHex(N.buildFrame(2, 4, Uint8Array.of(3))), 'ff0100010002000403');
+  assert.deepEqual(N.parseDevInfo(N.fromHex(REAL_DEV_INFO)), { vendor: 1, product: 0x0103, hw: 1, fw: 150, extra: 'd06020540000', raw: REAL_DEV_INFO });
+  assert.throws(() => N.parseDevInfo(N.fromHex('01010301')), /GET_DEV_INFO/);
+  const { sim, radio } = session();
+  const info = await radio.getDevInfo();
+  assert.equal(info.product, 259);
+  assert.equal(info.hw, 1);
+  assert.equal(info.fw, 150);
+  assert.deepEqual(sim.requests.map(r => [r.cmd, r.payload]), [[4, '03']]);
+});
+
+/* ---- Açılış mesajı ---- */
+
+test('GET_MSG: gerçek yanıt NUL sonlandırıcıyla çözülür; NUL yoksa da çözülür', () => {
+  assert.deepEqual(N.parseMsg(N.fromHex(REAL_MSG)), { text: 'TA2BI_N76', ascii: true });
+  assert.equal(N.parseMsg(N.fromHex('0000000041424300' + '5a5a')).text, 'ABC');   // ilk NUL'dan sonrası yok sayılır
+  assert.equal(N.parseMsg(N.fromHex('0000000041')).text, 'A');
+  assert.equal(N.parseMsg(N.fromHex('00000000')).text, '');
+  assert.equal(N.parseMsg(N.fromHex('00000000e9')).ascii, false);
+  assert.throws(() => N.parseMsg(N.fromHex('000000')), /GET_MSG/);
+  assert.throws(() => N.parseMsg(N.fromHex('0100000041')), /başlığı/);
+});
+
+test('SET_MSG yükü: 4 sıfır bayt + ASCII, en çok 50 karakter, ASCII dışı reddedilir', () => {
+  assert.equal(N.toHex(N.buildMsgPayload('TA2BI_N76')), '0000000054413242495f4e3736');
+  assert.equal(N.toHex(N.buildFrame(2, 67, N.buildMsgPayload('HI'))), 'ff01000600020043' + '000000004849');
+  assert.equal(N.buildMsgPayload('X'.repeat(50)).length, 54);
+  assert.throws(() => N.buildMsgPayload('X'.repeat(51)), /50/);
+  assert.throws(() => N.buildMsgPayload(''), /boş/);
+  for (const bad of ['Türkçe', 'ş', 'a\u00e9', 'tab\t', 'line\n', '\u20ac']) assert.throws(() => N.buildMsgPayload(bad), /ASCII/, JSON.stringify(bad));
+  assert.equal(N.validateMsg('Merhaba dunya! 73'), null);
+});
+
+test('açılış mesajı oturumu: oku, yaz, geri oku, geri al (sahte telsiz)', async () => {
+  const { sim, radio } = session({ msg: 'TA2BI_N76' });
+  const m = await radio.getMsg();
+  assert.equal(m.text, 'TA2BI_N76');
+  assert.equal(N.toHex(m.raw), REAL_MSG);
+  const back = await radio.setMsg('YENI MESAJ 73');
+  assert.equal(back.text, 'YENI MESAJ 73');
+  assert.equal(sim.msg, 'YENI MESAJ 73');
+  await radio.setMsg(radio.msgBaseline);
+  assert.equal(sim.msg, 'TA2BI_N76');
+  const sets = sim.requests.filter(r => r.cmd === 67);
+  assert.deepEqual(sets.map(r => r.payload), ['00000000' + N.toHex(Buffer.from('YENI MESAJ 73')), '0000000054413242495f4e3736']);
+});
+
+test('geri okuma uyuşmazsa SET_MSG hata verir ve yeniden denenmez', async () => {
+  const { sim, radio } = session({ msg: 'ESKI' });
+  await radio.getMsg();
+  const orig = sim.io.write;
+  // telsiz yazmayı kabul etmiş gibi yanıtlasın ama değeri değiştirmesin
+  sim.io.write = bytes => { const f = new N.FrameParser().push(bytes)[0]; if (f.cmd === 67) { const r = N.buildFrame(2, 67 | 0x8000, Uint8Array.of(0)); setTimeout(() => radio.feed(r), 1); sim.requests.push({ cmd: 67 }); return Promise.resolve(); } return orig(bytes); };
+  await assert.rejects(radio.setMsg('YENI'), /uyuşmuyor/);
+  assert.equal(sim.requests.filter(r => r.cmd === 67).length, 1);
+});
+
+/* ---- Koruma ---- */
+
+test('koruma: SET_MSG okumadan önce, geçersiz yükle ve yanlış biçimle gönderilmez', async () => {
+  const { sim, radio } = session();
+  await assert.rejects(radio.setMsg('MERHABA'), /Önce telsizden okuyun/);
+  assert.equal(sim.writes.length, 0);
+  await radio.getMsg();
+  const n = sim.writes.length;
+  for (const bad of [
+    Uint8Array.of(0, 0, 0, 0),                          // boş metin
+    Uint8Array.of(1, 0, 0, 0, 0x41),                    // başlık sıfır değil
+    Uint8Array.of(0, 0, 0, 0x41),                       // başlık kısa
+    Uint8Array.of(0, 0, 0, 0, 0xe9),                    // ASCII dışı
+    new Uint8Array(4 + 51).fill(0x41, 4),               // 51 karakter
+    new Uint8Array(4 + 5).fill(0x41, 4).fill(0, 6, 7),  // gömülü NUL
+  ]) await assert.rejects(radio._request(67, bad), undefined, N.toHex(bad));
+  assert.equal(sim.writes.length, n);
+});
+
+test('koruma: izin listesi dışındaki komutlar ve yükler gönderilmez', async () => {
+  const { sim, radio } = session();
+  await radio.getDid();
+  const n = sim.writes.length;
+  const tries = [
+    [5, Uint8Array.of(0, 1)],        // READ_STATUS: listede yok
+    [52, new Uint8Array(0)],         // READ_RF_STATUS: listede yok
+    [4, Uint8Array.of(2)],           // GET_DEV_INFO yanlış yük
+    [4, new Uint8Array(0)],
+    [13, Uint8Array.of(32)],         // kanal aralığı dışı
+    [13, new Uint8Array(0)],
+    [13, Uint8Array.of(1, 2)],
+    [54, Uint8Array.of(0)],          // GET_DID yük almaz
+    [68, Uint8Array.of(0)],
+    [66, new Uint8Array(0)],
+    [69, Uint8Array.of(0, 0, 0, 0, 0x41)],
+    [46, new Uint8Array(0)], [0, new Uint8Array(0)], [0x8036, new Uint8Array(0)],
+  ];
+  for (const [cmd, payload] of tries) await assert.rejects(radio._request(cmd, payload), /izin listesinde/, cmd + ':' + N.toHex(payload));
+  assert.equal(sim.writes.length, n);
+  assert.equal(N.isReadAllowed(13, Uint8Array.of(31)), true);
+  assert.equal(N.isReadAllowed(45, new Uint8Array(0)), false);
+});
+
+test('aynı anda ikinci istek reddedilir', async () => {
+  const { radio } = session();
+  const p = radio.getDevInfo();
+  await assert.rejects(radio.getMsg(), /sürüyor/);
+  await p;
+});
+
+/* ---- Tam yedek ---- */
+
+test('tam yedek: plan, sıra ve kanallar tek tek okunur (sahte telsiz)', async () => {
+  const { sim, radio } = session();
+  const seen = [];
+  const entries = await radio.readBackup((i, t, name) => seen.push([i, t, name]));
+  assert.equal(entries.length, N.BACKUP_PLAN.length);
+  assert.equal(entries.length, 11 + 32 + 3);
+  assert.equal(sim.overlap, false);
+  assert.equal(sim.requests.length, 46);
+  // planlanan komutlar tam bu sırayla gitti, hepsi grup 2
+  assert.ok(sim.requests.every(r => r.group === 2));
+  const sent = sim.requests.map(r => r.cmd + ':' + r.payload);
+  const expected = [
+    '4:03', '1:', '3:', '10:', '29:', '63:', '39:', '54:', '55:', '68:', '72:',
+    ...Array.from({ length: 32 }, (_, i) => '13:' + i.toString(16).padStart(2, '0')),
+    '22:', '20:', '76:',
+  ];
+  assert.deepEqual(sent, expected);
+  // yazma komutu yok
+  assert.ok(!sim.requests.some(r => r.cmd === 45 || r.cmd === 67));
+  // yanıtlar durum baytıyla birlikte saklanır
+  const byName = Object.fromEntries(entries.map(e => [e.name, e]));
+  assert.equal(byName.GET_DEV_INFO.reply, '00' + REAL_DEV_INFO);
+  assert.equal(byName.GET_DEV_INFO.request, '03');
+  assert.equal(byName.GET_DID.reply, '00' + N.toHex(ORIGINAL));
+  assert.ok(byName.READ_RF_CH_7.reply.startsWith('0007'));      // sahte telsiz kanal indeksini yankılar
+  assert.ok(byName.READ_RF_CH_31.reply.startsWith('001f'));
+  assert.notEqual(byName.READ_RF_CH_7.reply, byName.READ_RF_CH_8.reply);
+  // ilerleme: 0..46 artan, sonunda tamam
+  assert.deepEqual(seen[0], [0, 46, 'GET_DEV_INFO']);
+  assert.deepEqual(seen.at(-1), [46, 46, '']);
+  // okuma yedeği oturum taban değerlerini yazmaz/etkilemez
+  assert.equal(radio.baseline, null);
+  assert.equal(radio.msgBaseline, null);
+});
+
+test('tam yedek: zaman aşımında durur, o ana kadarkini hataya ekler, devam etmez', async () => {
+  const sim = N.createSimulator(ORIGINAL);
+  const radio = new N.Radio(sim.io, 60); sim.radio = radio;
+  const orig = sim.io.write;
+  sim.io.write = bytes => { const f = new N.FrameParser().push(bytes)[0]; sim.requests.push({ cmd: f.cmd, payload: N.toHex(f.payload) }); return f.cmd === 13 && f.payload[0] === 3 ? Promise.resolve() : (sim.requests.pop(), orig(bytes)); };
+  await assert.rejects(radio.readBackup(), e => {
+    assert.match(e.message, /zaman aşımı/);
+    assert.equal(e.failedAt, 'READ_RF_CH_3');
+    assert.equal(e.partial.length, 11 + 3);
+    return true;
+  });
+});
+
+test('yedek dosyaları: geri alma JSON ↔ ayrıştırma; tam yedek de geri alma kaynağı olur', async () => {
+  const msgRaw = N.fromHex(REAL_MSG);
+  const small = JSON.parse(N.makeRestoreJson(ORIGINAL, msgRaw, { zaman: 'Z' }));
+  assert.equal(small.get_did_payload, N.toHex(ORIGINAL));
+  assert.equal(small.get_msg_payload, REAL_MSG);
+  assert.equal(small.acilis_mesaji, 'TA2BI_N76');
+  const p = N.parseBackupFile(JSON.stringify(small));
+  assert.equal(N.toHex(p.did), N.toHex(ORIGINAL));
+  assert.equal(p.msg.text, 'TA2BI_N76');
+
+  // eski (yalnız ad) yedek biçimi hâlâ okunur
+  const old = N.parseBackupFile(JSON.stringify({ get_did_payload: N.toHex(ORIGINAL) }));
+  assert.equal(old.msg, null);
+
+  const { radio } = session({ msg: 'TA2BI_N76' });
+  const full = JSON.parse(N.makeBackupJson(await radio.readBackup(), { zaman: 'Z' }));
+  assert.equal(full.komutlar.length, 46);
+  assert.equal(full.komutlar[0].ad, 'GET_DEV_INFO');
+  assert.match(full.aciklama, /desteklenmez/);
+  const q = N.parseBackupFile(JSON.stringify(full));
+  assert.equal(N.toHex(q.did), N.toHex(ORIGINAL));
+  assert.equal(q.msg.text, 'TA2BI_N76');
+
+  assert.throws(() => N.parseBackupFile('{}'), /yok/);
+  assert.throws(() => N.parseBackupFile('{"get_did_payload":"00"}'), /34/);
+  assert.throws(() => N.parseBackupFile('{"get_msg_payload":"zz"}'), /onaltılık/);
+  assert.throws(() => N.parseBackupFile('not json'));
+});

@@ -90,7 +90,7 @@ Gerçek VR-N76 yanıt verisi `0000000054413242495f4e373600` → metin `TA2BI_N76
 
 Boş mesaj bu araçla yazılmaz (gerçek telsizde denenmedi).
 
-### Açılış ekranı düzeni (kod analizinden; cihazda bire bir test edilmedi)
+### Açılış ekranı düzeni (kod analizinden; 5 satırlık mesaj gerçek telsizde doğrulandı)
 
 Kaynak: telsizin Bluetooth çipi uygulamasının (`vm.app`) açılış ekranı çizim işlevinin disassembly'si.
 
@@ -141,8 +141,8 @@ Yazma öncesi zorunlu yedek (`vr-n76-geri-alma-1`) yalnız `get_did_payload`, `g
 | `GET_DEV_INFO`, `GET_MSG` ve tüm salt okunur komutlar, kanal 0–31 dahil | gerçek VR-N76, Python sondası, yalnız okuma |
 | Web sayfasındaki yeni yollar (bilgi, mesaj yazma/geri alma, tam yedek, yedek dosyası geri alma) | yalnız simülatör ve birim testleri; gerçek telsize bu sayfadan hiçbir komut gönderilmedi |
 | 50 baytlık veya boş açılış mesajı, ASCII dışı bayt içeren mesajın telsizdeki davranışı | denenmedi |
-| Açılış ekranı düzeni: çok satır, orantılı genişlik, 155 px taşma, 18 px aralık | telsiz yazılımının kod analizi; cihazda bire bir test edilmedi (kullanıcı gözlemi uyumlu) |
-| Çok satırlı mesajın web sayfasından yazma/geri okuma/geri alma, ekran önizlemesi | yalnız simülatör ve birim testleri |
+| Açılış ekranı düzeni: çok satır, orantılı genişlik, 155 px taşma, 18 px aralık | telsiz yazılımının kod analizi; **5 satırlık mesaj gerçek VR-N76'da düzgün göründü** (kullanıcı testi); tek tek piksel ölçümü ve ortalama ayrıca ölçülmedi |
+| Çok satırlı mesajın web sayfasından yazılması | gerçek VR-N76'da çalıştı (kullanıcı testi: 5 satır yazıldı ve görüntülendi); geri okuma/geri alma ve ekran önizlemesinin doğruluğu gerçek telsizde ayrıca denenmedi, simülatör ve birim testleriyle doğrulandı |
 
 ## Davranış ve sınırlar
 

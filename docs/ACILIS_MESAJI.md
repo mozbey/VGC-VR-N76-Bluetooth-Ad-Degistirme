@@ -27,7 +27,7 @@ VGC VR-N76'da açılış mesajı olarak kısa bir metin (`TA2BI_N76`, 71 px) aç
 | 9 karakterlik mesaj (`TA2BI_N76`, 71 px) | gerçek VR-N76'da görünüyor |
 | 28 karakterlik tek satır (202 px) | gerçek VR-N76'da görünmüyor (kural ile uyumlu) |
 | Piksel tablosu | telsiz yazılımından okundu; JS ve Python uygulamaları aynı tabloyu kullanır (testle karşılaştırıldı) |
-| Çok satırlı mesajın gerçek telsizde görünmesi, 5 satır ve dikey ortalama | **cihazda bire bir denenmedi**; önce 2 satırlık kısa bir mesajla deneyin |
+| Çok satırlı mesajın gerçek telsizde görünmesi, 5 satır | **gerçek VR-N76'da doğrulandı** (kullanıcı testi): web sayfasıyla yazılan 5 satırın hepsi düzgün göründü. Dikey ortalama ve 18 px aralık ayrıca ölçülmedi |
 
 ## Kullanım
 Web sayfasındaki **Açılış mesajı** kartı bu kuralları canlı gösterir (satır başına piksel sayacı, "Satırlara böl" düğmesi, 160×128 ekran önizlemesi). Komut satırında çevrimdışı denetim:

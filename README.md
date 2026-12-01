@@ -54,7 +54,7 @@ Telsiz açılış mesajını satır sonu (`0x0A`) ile satırlara böler, her sat
 - **Satırlara böl** düğmesi kelimeleri 150 px'e kadar sarar. 160×128 ekran önizlemesi satırları ortalanmış ve dikey ortalı çizer.
 - Geri alma (oturum ilk değeri veya yedek dosyası) satır sonlu veya taşan bir mesajı da olduğu gibi geri yazar; yalnız bayt kuralı (ASCII + satır sonu, 1–50 bayt) aranır.
 
-> **Ekran düzeni telsizin yazılımının kod analizine dayanır; cihazda bire bir test edilmedi. Önce 2 satırlık kısa bir mesajla deneyin.**
+> **Gerçek VR-N76'da denendi:** web sayfasıyla yazılan **5 satırlık** açılış mesajının tamamı telsiz açılışında düzgün göründü (kullanıcı testi). Yine de ilk denemede kısa, 2 satırlık bir mesajla başlayın.
 
 Ayrıntılı analiz, piksel tablosu ve çevrimdışı denetim aracı: [docs/ACILIS_MESAJI.md](docs/ACILIS_MESAJI.md), [data/font_genislik_v150.json](data/font_genislik_v150.json), [tools/acilis_mesaji_kontrol.py](tools/acilis_mesaji_kontrol.py).
 
@@ -103,8 +103,8 @@ Başarısız denemeden sonra sayfa port kilitlerini bırakıp portu kapatmayı d
 | Bu web sayfasının Bluetooth adı yazma yolu | simülatör ve birim testleriyle doğrulandı; gerçek telsize bu sayfadan yazılmadı |
 | Windows Classic listesi | önbellek nedeniyle eski adı gösterebilir |
 | 10 karakterden uzun ad; 50 baytlık açılış mesajı; boş açılış mesajı | gerçek telsizde denenmedi (boş mesaj bu araçta yazılmaz) |
-| Açılış mesajı ekran düzeni (satır sonu ile çok satır, orantılı yazı tipi, 155 px taşma, 18 px aralık) | kural telsiz yazılımının kod analizinden; cihazda bire bir **test edilmedi**. Kullanıcı gözlemi uyumlu: `TA2BI_N76` (71 px) görünüyor, 28 karakterlik tek satır (202 px) görünmüyor |
-| Çok satırlı mesajın web sayfasından yazılması, ekran önizlemesi | yalnız simülatör ve birim testleri |
+| Açılış mesajı ekran düzeni (satır sonu ile çok satır, orantılı yazı tipi, 155 px taşma, 18 px aralık) | kural telsiz yazılımının kod analizinden. **Gerçek VR-N76'da doğrulandı:** 5 satırlık mesaj (web sayfasından yazıldı) tüm satırlarıyla düzgün göründü; `TA2BI_N76` (71 px) görünüyor, 28 karakterlik tek satır (202 px) görünmüyor. Piksel sayıları, ortalama ve dikey düzen ayrıntısı ayrıca ölçülmedi |
+| Çok satırlı mesajın web sayfasından yazılması | gerçek VR-N76'da çalıştı (kullanıcı testi: 5 satır yazıldı ve görüntülendi); geri okuma/geri alma ve ekran önizlemesinin doğruluğu gerçek telsizde ayrıca denenmedi, simülatör ve birim testleriyle doğrulandı |
 
 Yalnız **tek bir VR-N76** üzerinde denenmiştir. Başka modeller için kullanmayın.
 

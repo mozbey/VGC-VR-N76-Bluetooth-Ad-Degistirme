@@ -122,7 +122,7 @@ test('SET_MSG yükü: 4 sıfır bayt + ASCII, en çok 50 karakter, ASCII dışı
   assert.equal(N.buildMsgPayload('X'.repeat(50)).length, 54);
   assert.throws(() => N.buildMsgPayload('X'.repeat(51)), /50/);
   assert.throws(() => N.buildMsgPayload(''), /boş/);
-  for (const bad of ['Türkçe', 'ş', 'a\u00e9', 'tab\t', 'line\n', '\u20ac']) assert.throws(() => N.buildMsgPayload(bad), /ASCII/, JSON.stringify(bad));
+  for (const bad of ['Türkçe', 'ş', 'a\u00e9', 'tab\t', 'line\r', '\u20ac']) assert.throws(() => N.buildMsgPayload(bad), /ASCII/, JSON.stringify(bad));
   assert.equal(N.validateMsg('Merhaba dunya! 73'), null);
 });
 
@@ -348,4 +348,117 @@ test('closeSerial: kilitleri bırakır, portu kapatır, hata fırlatmaz', async 
   await N.closeSerial({ reader: null, writer: null, port: null });
   await N.closeSerial({ reader: { cancel: () => Promise.reject(new Error('x')), releaseLock() {} }, port: { close: async () => log.push('close2') } });
   assert.equal(log.at(-1), 'close2');
+});
+
+/* ---- Çok satırlı açılış mesajı ve piksel genişliği ---- */
+
+test('piksel genişliği: tablo değerleri (cihazdaki yazı tipi tablosundan)', () => {
+  assert.equal(N.textWidthPx('TA2BI_N76'), 71);
+  assert.equal(N.textWidthPx('MURAT OZ TA2BI dard81.org.tr'), 202);
+  assert.equal(N.textWidthPx('TA2BI dard81.org.tr'), 135);
+  assert.equal(N.textWidthPx('i'.repeat(30)), 150);
+  assert.equal(N.textWidthPx(''), 0);
+  assert.equal(N.textWidthPx(' '), 4);
+  assert.equal(N.textWidthPx('W'), 10);
+  assert.equal(N.textWidthPx('M'), 10);
+  assert.equal(N.textWidthPx('.'), 5);
+  assert.equal(N.textWidthPx('_'), 8);
+  assert.equal(N.textWidthPx('~'), 8);
+  assert.equal(N.textWidthPx('\u00e9'), 8);   // tablo dışı: 8 px
+});
+
+test('validateBootMessage: sığan mesajlar', () => {
+  const r = N.validateBootMessage('TA2BI_N76');
+  assert.deepEqual(r, { ok: true, hatalar: [], satirlar: [{ metin: 'TA2BI_N76', px: 71 }], bayt: 9 });
+  const two = N.validateBootMessage('MURAT OZ TA2BI\ndard81.org.tr');
+  assert.equal(two.ok, true);
+  assert.deepEqual(two.satirlar.map(s => s.px), [105, 93]);
+  assert.equal(two.bayt, 28);
+  assert.equal(N.validateBootMessage('i'.repeat(30)).ok, true);                // tam 150 px
+});
+
+test('validateBootMessage: reddedilenler', () => {
+  const wide = N.validateBootMessage('MURAT OZ TA2BI dard81.org.tr');          // 202 px
+  assert.equal(wide.ok, false);
+  assert.match(wide.hatalar.join('|'), /1\. satır 202 px/);
+  assert.equal(N.validateBootMessage('i'.repeat(31)).ok, false);              // 155 px
+  const second = N.validateBootMessage('KISA\n' + 'W'.repeat(16));              // 160 px, 2. satır
+  assert.match(second.hatalar.join('|'), /2\. satır 160 px/);
+  assert.equal(N.validateBootMessage('a\nb\nc\nd\ne').ok, true);              // 5 satır
+  assert.match(N.validateBootMessage('a\nb\nc\nd\ne\nf').hatalar.join('|'), /6 satır/);
+  assert.equal(N.validateBootMessage('1\n'.repeat(25).slice(0, 49)).ok, false);   // 25 satır
+  const bytes = N.validateBootMessage('i'.repeat(25) + '\n' + 'i'.repeat(25));    // 51 bayt, her satır 125 px
+  assert.equal(bytes.bayt, 51);
+  assert.match(bytes.hatalar.join('|'), /51 bayt/);
+  assert.equal(N.validateBootMessage('i'.repeat(25) + '\n' + 'i'.repeat(24)).ok, true);   // 50 bayt
+  for (const empty of ['', ' ', '\n', ' \n  ', undefined]) assert.match(N.validateBootMessage(empty).hatalar.join('|'), /boş/, JSON.stringify(empty));
+  assert.match(N.validateBootMessage('Türkçe').hatalar.join('|'), /ASCII/);
+  assert.match(N.validateBootMessage('a\r\nb').hatalar.join('|'), /ASCII/);
+  assert.match(N.validateBootMessage('tab\t').hatalar.join('|'), /ASCII/);
+});
+
+test('wrapBootMessage: kelime sarma, var olan satır sonları, uzun kelime bölme', () => {
+  assert.equal(N.wrapBootMessage('MURAT OZ TA2BI dard81.org.tr'), 'MURAT OZ TA2BI\ndard81.org.tr');
+  assert.equal(N.wrapBootMessage('TA2BI_N76'), 'TA2BI_N76');
+  assert.equal(N.wrapBootMessage('A  B   C'), 'A B C');                         // fazla boşluk tek boşluk olur
+  assert.equal(N.wrapBootMessage('ILK\nIKINCI'), 'ILK\nIKINCI');                // satır sonu korunur
+  assert.equal(N.wrapBootMessage('A\n\nB'), 'A\n\nB');                          // boş satır korunur
+  const long = N.wrapBootMessage('W'.repeat(40));                               // kelime tek başına 400 px
+  assert.deepEqual(long.split('\n').map(l => l.length), [15, 15, 10]);
+  assert.ok(long.split('\n').every(l => N.textWidthPx(l) <= 150));
+  const text = 'bir iki uc dort bes alti yedi sekiz dokuz on onbir oniki';
+  const w = N.wrapBootMessage(text);
+  assert.ok(w.split('\n').every(l => N.textWidthPx(l) <= N.BOOT_MAX_PX));
+  assert.equal(w.replace(/\n/g, ' '), text);                                    // kelimeler aynı, yalnız satır sonları
+});
+
+test('önizleme düzeni: ortalanmış satırlar, 18 px aralık, dikey ortalı', () => {
+  const l = N.bootLayout('TA2BI_N76\nab');
+  assert.deepEqual(l.map(x => x.metin), ['TA2BI_N76', 'ab']);
+  assert.equal(l[0].x, (155 - 71) / 2);
+  assert.equal(l[1].y - l[0].y, 18);
+  assert.equal(l[0].y, (128 - 2 * 18) / 2);
+  assert.equal(N.bootLayout('MURAT OZ TA2BI dard81.org.tr')[0].overflow, true);
+  assert.equal(N.bootLayout('TA2BI_N76')[0].overflow, false);
+});
+
+test('SET_MSG yükü: satır sonları 0x0A olarak dahil, 50 bayt toplam sınırı', () => {
+  const p = N.buildMsgPayload('MURAT OZ TA2BI\ndard81.org.tr');
+  assert.equal(N.toHex(p), '00000000' + N.toHex(Buffer.from('MURAT OZ TA2BI\ndard81.org.tr')));
+  assert.equal(p[4 + 14], 0x0a);
+  assert.equal(N.toHex(N.buildFrame(2, 67, N.buildMsgPayload('A\nB'))), 'ff01000700020043' + '00000000410a42');
+  assert.equal(N.buildMsgPayload('x\n'.repeat(25)).length, 4 + 50);
+  assert.throws(() => N.buildMsgPayload('x\n'.repeat(25) + 'y'), /50 bayt/);
+  assert.throws(() => N.buildMsgPayload('a\r\nb'), /ASCII/);
+});
+
+test('GET_MSG: satır sonları korunur (ilk NUL\'a kadar)', () => {
+  const raw = N.fromHex('00000000' + N.toHex(Buffer.from('MURAT OZ TA2BI\ndard81.org.tr')) + '00');
+  assert.deepEqual(N.parseMsg(raw), { text: 'MURAT OZ TA2BI\ndard81.org.tr', ascii: true });
+  assert.equal(N.parseMsg(N.fromHex('000000004a0a4b0a')).text, 'J\nK\n');
+  assert.equal(N.parseMsg(N.fromHex('000000004a0a004b')).text, 'J\n');
+});
+
+test('çok satırlı mesaj: yaz, geri oku, doğrula, geri al (sahte telsiz)', async () => {
+  // oturum ilk değeri 202 px taşan, tek satırlık mesaj (kullanıcının gerçek durumu): geri alma yine mümkün olmalı
+  const { sim, radio } = session({ msg: 'MURAT OZ TA2BI dard81.org.tr' });
+  const m = await radio.getMsg();
+  assert.equal(m.text, 'MURAT OZ TA2BI dard81.org.tr');
+  const wrapped = N.wrapBootMessage(m.text);
+  assert.equal(N.validateBootMessage(wrapped).ok, true);
+  const back = await radio.setMsg(wrapped);
+  assert.equal(back.text, 'MURAT OZ TA2BI\ndard81.org.tr');
+  assert.equal(sim.msg, 'MURAT OZ TA2BI\ndard81.org.tr');
+  assert.equal(sim.requests.filter(r => r.cmd === 67)[0].payload, '00000000' + N.toHex(Buffer.from('MURAT OZ TA2BI\ndard81.org.tr')));
+  await radio.setMsg(radio.msgBaseline);                                         // taşan ilk değere geri alma: bayt kuralı yeterli
+  assert.equal(sim.msg, 'MURAT OZ TA2BI dard81.org.tr');
+});
+
+test('yedek dosyası: satır sonlu mesaj gidiş dönüş, eski yedek biçimi aynı', () => {
+  const raw = N.fromHex('00000000' + N.toHex(Buffer.from('IKI\nSATIR')) + '00');
+  const j = JSON.parse(N.makeRestoreJson(ORIGINAL, raw, { zaman: 'Z' }));
+  assert.equal(j.acilis_mesaji, 'IKI\nSATIR');
+  assert.equal(j.get_msg_payload, N.toHex(raw));
+  assert.equal(N.parseBackupFile(JSON.stringify(j)).msg.text, 'IKI\nSATIR');
+  assert.deepEqual(N.parseBackupFile('{"get_msg_payload":"0000000054413242495f4e373600"}').msg, { text: 'TA2BI_N76', ascii: true });
 });

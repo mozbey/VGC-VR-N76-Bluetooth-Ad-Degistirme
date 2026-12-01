@@ -7,8 +7,8 @@
  * ile yazılır; GET_DID (komut 54) ile okunur. Yeni ad bir sonraki güç döngüsünde uygulanır.
  *
  * DID değeri (34 bayt):  [0..15] id16 · [16..31] model (ad, NUL dolgulu) · [32..33] satıcı (u16, BE)
- * Açılış mesajı:         SET_MSG (67) yükü = 4 sıfır bayt + ASCII metin (en çok 50); GET_MSG (68) yanıtı aynı biçim,
- *                        sonunda NUL olabilir.
+ * Açılış mesajı:         SET_MSG (67) yükü = 4 sıfır bayt + ASCII metin (en çok 50 bayt, satır sonu 0x0A dahil); GET_MSG (68)
+ *                        yanıtı aynı biçim, sonunda NUL olabilir. Ekrana sığma (satır ≤150 px, ≤5 satır): validateBootMessage.
  * GAIA çerçevesi:        FF 01 <bayrak> <uzunluk> <grup:2 BE> <komut:2 BE> <yük>
  * Yanıt:                 komut | 0x8000, yük = <durum:1> <veri>
  *
@@ -152,12 +152,14 @@
 
   /* ---- Açılış mesajı (SET_MSG / GET_MSG) ---- */
 
-  const isPrintableAscii = s => /^[\x20-\x7e]*$/.test(s);
+  /** Mesaj metni: yazdırılabilir ASCII (0x20-0x7E) ve satır sonu (0x0A). */
+  const isMsgText = s => /^[\x20-\x7e\n]*$/.test(s);
 
+  /** Bayt düzeyi denetim (SET_MSG koruması): yalnız karakter kümesi ve 1..50 bayt. Ekran sığması için validateBootMessage'a bakın. */
   function validateMsg(text) {
     if (typeof text !== 'string' || text.length < 1) return 'Mesaj boş olamaz.';
-    if (text.length > MSG_MAX) return 'Mesaj en çok ' + MSG_MAX + ' karakter olabilir.';
-    if (!isPrintableAscii(text)) return 'Yalnız ASCII karakterler kullanılabilir (Türkçe harf ş, ı, ğ… yok).';
+    if (text.length > MSG_MAX) return 'Mesaj en çok ' + MSG_MAX + ' bayt olabilir (satır sonları dahil).';
+    if (!isMsgText(text)) return 'Yalnız ASCII karakterler ve satır sonu kullanılabilir (Türkçe harf ş, ı, ğ… yok).';
     return null;
   }
 
@@ -186,7 +188,77 @@
     if (!(data instanceof Uint8Array) || data.length < MSG_HEADER) throw new Error('Beklenmeyen GET_MSG uzunluğu');
     for (let i = 0; i < MSG_HEADER; i++) if (data[i] !== 0) throw new Error('GET_MSG başlığı beklenmeyen değer içeriyor');
     const text = asciiUntilNul(data.subarray(MSG_HEADER));
-    return { text, ascii: isPrintableAscii(text) };
+    return { text, ascii: isMsgText(text) };
+  }
+
+  /* ---- Açılış ekranı düzeni (kod analizine dayanır; cihazda bire bir denenmedi) ---- */
+
+  const BOOT_MAX_PX = 150;       // satır genişliği sınırı (ekran düzeni 155 px'te taşar; 5 px güvenlik payı)
+  const BOOT_MAX_LINES = 5;
+  const BOOT_LINE_PITCH = 18;    // satır aralığı, px
+  const SCREEN_W = 160, SCREEN_H = 128;
+  const BOOT_CENTER_W = 155;     // x = (155 - genişlik) / 2
+  // Orantılı yazı tipi: ASCII 0x20..0x7E piksel genişlikleri (v150 tablosu). Tablo dışı karakter: 8 px.
+  const FONT_W = [
+    4,7,8,8,8,9,8,5,6,6,7,7,5,7,5,7,8,8,8,8,8,8,8,8,8,8,5,5,7,7,7,7,10,8,8,8,8,8,8,8,8,5,8,8,7,10,9,
+    8,8,8,8,8,9,8,8,10,8,9,8,7,7,7,6,8,5,8,8,8,8,8,6,8,8,5,5,8,6,9,8,8,8,8,7,8,6,8,8,9,8,8,8,7,5,7,8,
+  ];
+  const charWidthPx = c => { const k = c.charCodeAt(0); return k >= 0x20 && k <= 0x7e ? FONT_W[k - 0x20] : 8; };
+
+  /** Tek satırın ekrandaki genişliği (piksel). */
+  function textWidthPx(line) {
+    let w = 0;
+    for (const c of String(line)) w += charWidthPx(c);
+    return w;
+  }
+
+  /**
+   * Yeni açılış mesajı için tam denetim: karakter kümesi, boşluk-dışı içerik, en çok 5 satır, satır başına en çok 150 px,
+   * toplam en çok 50 bayt (satır sonları dahil). → { ok, hatalar[], satirlar:[{metin, px}], bayt }
+   */
+  function validateBootMessage(text) {
+    const t = typeof text === 'string' ? text : '';
+    const satirlar = t.split('\n').map(metin => ({ metin, px: textWidthPx(metin) }));
+    const hatalar = [];
+    if (!t.trim()) hatalar.push('Mesaj boş olamaz.');
+    else {
+      if (!isMsgText(t)) hatalar.push('Yalnız ASCII karakterler ve satır sonu kullanılabilir (Türkçe harf ş, ı, ğ… yok).');
+      if (t.length > MSG_MAX) hatalar.push('Toplam ' + t.length + ' bayt: en çok ' + MSG_MAX + ' bayt olabilir (satır sonları dahil).');
+      if (satirlar.length > BOOT_MAX_LINES) hatalar.push(satirlar.length + ' satır: en çok ' + BOOT_MAX_LINES + ' satır olabilir.');
+      satirlar.forEach((s, i) => { if (s.px > BOOT_MAX_PX) hatalar.push((i + 1) + '. satır ' + s.px + ' px: en çok ' + BOOT_MAX_PX + ' px sığar, ekran dışına taşar.'); });
+    }
+    return { ok: hatalar.length === 0, hatalar, satirlar, bayt: t.length };
+  }
+
+  /** Kelimeleri 150 px'e kadar sarar; var olan satır sonları korunur; tek başına 150 px'ten uzun kelime karakter karakter bölünür. */
+  function wrapBootMessage(text) {
+    const out = [];
+    for (const para of String(text).split('\n')) {
+      let line = '';
+      for (let w of para.split(' ').filter(Boolean)) {
+        while (textWidthPx(w) > BOOT_MAX_PX) {
+          if (line) { out.push(line); line = ''; }
+          let k = 1;
+          while (k < w.length && textWidthPx(w.slice(0, k + 1)) <= BOOT_MAX_PX) k++;
+          out.push(w.slice(0, k)); w = w.slice(k);
+        }
+        if (!w) continue;
+        const cand = line ? line + ' ' + w : w;
+        if (textWidthPx(cand) <= BOOT_MAX_PX) line = cand; else { out.push(line); line = w; }
+      }
+      out.push(line);
+    }
+    return out.join('\n');
+  }
+
+  /** Önizleme düzeni: satır başına x (ortalanmış) ve y (18 px aralıkla dikey ortalı), 160x128 ekranda. */
+  function bootLayout(text) {
+    const lines = String(text).split('\n');
+    const top = (SCREEN_H - lines.length * BOOT_LINE_PITCH) / 2;
+    return lines.map((metin, i) => {
+      const px = textWidthPx(metin);
+      return { metin, px, x: (BOOT_CENTER_W - px) / 2, y: top + i * BOOT_LINE_PITCH, overflow: px > BOOT_CENTER_W };
+    });
   }
 
   /* ---- İzin listesi ---- */
@@ -533,8 +605,10 @@
   return {
     GROUP_BASIC, CMD_GET_DEV_INFO, CMD_SET_DID, CMD_GET_DID, CMD_SET_MSG, CMD_GET_MSG, CMD_READ_RF_CH,
     DID_LEN, NAME_MAX, MSG_MAX, RF_CHANNELS, KNOWN_ID16, BACKUP_PLAN,
+    BOOT_MAX_PX, BOOT_MAX_LINES, BOOT_LINE_PITCH, SCREEN_W, SCREEN_H,
     toHex, fromHex, buildFrame, FrameParser, validateName, parseDid, withModel,
     parseDevInfo, validateMsg, buildMsgPayload, parseMsg, isReadAllowed,
+    textWidthPx, validateBootMessage, wrapBootMessage, bootLayout, charWidthPx,
     makeRestoreJson, makeBackupJson, parseBackupFile,
     Radio, createSimulator, defaultBlob, CONNECT_TIMEOUT_MS, explainPortError, openPort, closeSerial,
   };

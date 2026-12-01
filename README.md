@@ -14,7 +14,7 @@ VGC VR-N76 telsizinin **Bluetooth adını** (varsayılan `VR-N76`) ve **açılı
 | 2 Telsiz bilgisi | Ürün, donanım, yazılım (firmware) numarası, Bluetooth adı, açılış mesajı | yalnız okur |
 | 3 Yedek | Yazma öncesi zorunlu küçük yedek + isteğe bağlı **tam yedek** (JSON) | yalnız okur |
 | 4 Bluetooth adı | Yeni ad yaz, geri oku, doğrula | yazar |
-| 5 Açılış mesajı | Yeni mesaj yaz (en çok 50 ASCII karakter), geri oku, doğrula | yazar |
+| 5 Açılış mesajı | Çok satırlı yeni mesaj yaz (en çok 5 satır, satır başına 150 px, toplam 50 bayt), ekran önizlemesi, geri oku, doğrula | yazar |
 | 6 Geri alma | Oturumdaki ilk değere veya bir yedek dosyasına dön (ad ve mesaj ayrı) | yazar |
 
 **Tam yedek arşiv içindir.** 46 salt okunur komutun yanıtını (cihaz bilgisi, ayarlar, gelişmiş ayarlar, frekans aralığı, DID, PF, açılış mesajı, APRS yolu, 32 kanal, ses seviyesi, durum, konum) onaltılık olarak bir JSON dosyasına indirir. **Kanal ve ayarların geri yüklenmesi uygulanmadı**; yalnız Bluetooth adı ve açılış mesajı geri alınabilir.
@@ -42,12 +42,24 @@ Sayfa telsizle, Windows'un Bluetooth **giden COM portu** üzerinden Web Serial i
 
 Sayfadaki **Simülatör** modu telsize hiçbir şey göndermeden tüm akışı (okuma, tam yedek, yazma, geri alma) denemenizi sağlar. Simülatörün cihaz bilgisi, DID ve açılış mesajı gerçek biçimdedir; diğer okuma yanıtları yapay baytlardır.
 
-Ad kuralları: 1–16 karakter; `A-Z a-z 0-9`, boşluk, `-` ve `_`. Mesaj kuralları: 1–50 karakter, yalnız yazdırılabilir ASCII. Türkçe harf (ş, ı, ğ…) ikisinde de yok.
+Ad kuralları: 1–16 karakter; `A-Z a-z 0-9`, boşluk, `-` ve `_`. Türkçe harf (ş, ı, ğ…) ikisinde de yok.
+
+### Açılış mesajı kuralları
+
+Telsiz açılış mesajını satır sonu (`0x0A`) ile satırlara böler, her satırı **orantılı yazı tipiyle ortalar** (satır aralığı 18 px). Satır genişliği ekrana sığmazsa (155 px üstü) satır ekran dışına taşar ve **hiçbir şey görünmez**; örneğin 28 karakterlik tek satırlık `MURAT OZ TA2BI dard81.org.tr` 202 px'tir. Bu yüzden sayfa yeni mesajı şu kurallarla denetler:
+
+- Yalnız yazdırılabilir ASCII (`0x20–0x7E`) ve satır sonu; boş mesaj yazılmaz.
+- Her satır en çok **150 px** (5 px güvenlik payı). Harf genişlikleri 4–10 px'tir (`i`=5, `W`=10, boşluk=4, çoğu harf/rakam 8); sayfa her satır için canlı px sayacı gösterir, aşan satır kırmızı olur ve yazma kapanır.
+- En çok **5 satır**; toplam en çok **50 bayt** (satır sonları dahil, üreticinin sınırı).
+- **Satırlara böl** düğmesi kelimeleri 150 px'e kadar sarar. 160×128 ekran önizlemesi satırları ortalanmış ve dikey ortalı çizer.
+- Geri alma (oturum ilk değeri veya yedek dosyası) satır sonlu veya taşan bir mesajı da olduğu gibi geri yazar; yalnız bayt kuralı (ASCII + satır sonu, 1–50 bayt) aranır.
+
+> **Ekran düzeni telsizin yazılımının kod analizine dayanır; cihazda bire bir test edilmedi. Önce 2 satırlık kısa bir mesajla deneyin.**
 
 ### Geri alma
 
 - Bluetooth adı ve açılış mesajı için ayrı ayrı: **İlk değere dön** (aynı oturumdaki ilk okuma) ya da önceki oturumdan indirdiğiniz yedek dosyasıyla **Yedek dosyasından dön…** Küçük yedek de tam yedek de kaynak olarak seçilebilir; dosyadaki ilgili alan yoksa işlem yapılmaz.
-- Telsizdeki ilk açılış mesajı boşsa veya ASCII dışı bayt içeriyorsa "İlk değere dön" mesaj için kapalıdır.
+- Telsizdeki ilk açılış mesajı boşsa veya ASCII dışı bayt içeriyorsa "İlk değere dön" mesaj için kapalıdır. Satır sonlu mesajlar korunur.
 - Ya da adı/mesajı elle yazın.
 
 ## Sorun giderme
@@ -70,7 +82,7 @@ Başarısız denemeden sonra sayfa port kilitlerini bırakıp portu kapatmayı d
 - Yazma, yedek dosyası indirilmeden ve risk kutusu işaretlenmeden açılmaz.
 - Sayfa yalnız **açık izin listesindeki** komutları gönderebilir: salt okunur komutlar (kesin yükleriyle) ve iki korumalı yazma, `SET_DID` ile `SET_MSG`. Listede olmayan hiçbir komut, grup veya yük gönderilemez; kütüphane düzeyinde reddedilir.
 - `SET_DID` yalnız tam 34 baytlık ve kimlik ile satıcı alanları telsizden okunanla **aynı** olan yükleri kabul eder.
-- `SET_MSG` yalnız `00000000` + ASCII(1–50) yükünü ve ancak mesaj o oturumda telsizden okunduktan sonra kabul eder.
+- `SET_MSG` yalnız `00000000` + ASCII/satır sonu (1–50 bayt) yükünü ve ancak mesaj o oturumda telsizden okunduktan sonra kabul eder. Piksel ve satır sınırı sayfa/kütüphane doğrulamasıdır (`validateBootMessage`); yazma korumasında yalnız bayt kuralı vardır, böylece taşan eski mesaj geri alınabilir.
 - Her yazmadan sonra değer telsizden geri okunur ve karşılaştırılır. Yazma komutları hiçbir koşulda otomatik yeniden denenmez.
 - Tam yedekte `READ_RF_CH` kanalları tek tek, art arda okunur; zaman aşımında yedek durur, devam etmez.
 - Telsiz `SET_DID` için uzunluk denetimi yapmaz; bu yüzden yük uzunluğu kodda sabitlenmiştir.
@@ -88,7 +100,9 @@ Başarısız denemeden sonra sayfa port kilitlerini bırakıp portu kapatmayı d
 | Bu web sayfasının yeni yolları (telsiz bilgisi, açılış mesajı yazma/geri alma, tam yedek) | **yalnız simülatör ve birim testleriyle** doğrulandı; gerçek telsize bu sayfadan yazılmadı/okunmadı |
 | Bu web sayfasının Bluetooth adı yazma yolu | simülatör ve birim testleriyle doğrulandı; gerçek telsize bu sayfadan yazılmadı |
 | Windows Classic listesi | önbellek nedeniyle eski adı gösterebilir |
-| 10 karakterden uzun ad; 50 karakterlik açılış mesajı; boş açılış mesajı | gerçek telsizde denenmedi (boş mesaj bu araçta yazılmaz) |
+| 10 karakterden uzun ad; 50 baytlık açılış mesajı; boş açılış mesajı | gerçek telsizde denenmedi (boş mesaj bu araçta yazılmaz) |
+| Açılış mesajı ekran düzeni (satır sonu ile çok satır, orantılı yazı tipi, 155 px taşma, 18 px aralık) | kural telsiz yazılımının kod analizinden; cihazda bire bir **test edilmedi**. Kullanıcı gözlemi uyumlu: `TA2BI_N76` (71 px) görünüyor, 28 karakterlik tek satır (202 px) görünmüyor |
+| Çok satırlı mesajın web sayfasından yazılması, ekran önizlemesi | yalnız simülatör ve birim testleri |
 
 Yalnız **tek bir VR-N76** üzerinde denenmiştir. Başka modeller için kullanmayın.
 
@@ -98,7 +112,7 @@ Yalnız **tek bir VR-N76** üzerinde denenmiştir. Başka modeller için kullanm
 node --test test/
 ```
 
-Protokol kütüphanesi ([n76bt.js](n76bt.js)) gerçek telsizden alınan yanıtları (`GET_DID`, `GET_DEV_INFO`, `GET_MSG`), `SET_DID`/`SET_MSG` çerçeve ve yük düzenini (50 karakter sınırı, ASCII dışı reddi), bölünmüş akışı, izin listesi ve yazma korumalarını, kanalların art arda okunduğu tam yedeği, yedek dosyası biçimlerini ve sahte telsizle yazma/geri alma akışını sınar.
+Protokol kütüphanesi ([n76bt.js](n76bt.js)) gerçek telsizden alınan yanıtları (`GET_DID`, `GET_DEV_INFO`, `GET_MSG`), `SET_DID`/`SET_MSG` çerçeve ve yük düzenini (50 bayt sınırı, satır sonu, ASCII dışı reddi), piksel genişliği hesabını, 5 satır / 150 px / 50 bayt doğrulamasını, kelime sarmayı, bölünmüş akışı, izin listesi ve yazma korumalarını, kanalların art arda okunduğu tam yedeği, yedek dosyası biçimlerini ve sahte telsizle yazma/geri alma akışını sınar.
 
 ## Yerel çalıştırma
 

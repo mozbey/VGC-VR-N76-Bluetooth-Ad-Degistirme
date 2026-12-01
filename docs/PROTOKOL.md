@@ -35,7 +35,7 @@ Sayfanın gönderebildiği **tüm** komutlar bunlardır. Başka grup, komut veya
 | İşlem | Komut | İstek yükü | Koruma |
 |---|---|---|---|
 | `SET_DID` | 45 | 34 bayt DID değeri | önce `GET_DID` okunmuş olmalı; id16 (0–15) ve satıcı (32–33) okunanla bayt bayt aynı; yük tam 34 bayt |
-| `SET_MSG` | 67 | `00 00 00 00` + ASCII metin | önce `GET_MSG` okunmuş olmalı; ilk 4 bayt sıfır; metin 1–50 yazdırılabilir ASCII (0x20–0x7E) |
+| `SET_MSG` | 67 | `00 00 00 00` + ASCII metin (satır sonu `0x0A`) | önce `GET_MSG` okunmuş olmalı; ilk 4 bayt sıfır; metin 1–50 bayt, yalnız `0x20–0x7E` ve `0x0A` (piksel/satır sınırı sayfada denetlenir, burada değil) |
 
 İkisi de yazıldıktan sonra karşılık gelen `GET_*` ile geri okunur ve karşılaştırılır; asla otomatik yeniden denenmez.
 
@@ -77,8 +77,8 @@ Gerçek VR-N76 yanıt verisi: `010103010096d06020540000` → satıcı 1, ürün 
 
 ## Açılış mesajı (`SET_MSG` / `GET_MSG`)
 
-- `SET_MSG` yükü: 4 sıfır bayt + ASCII metin, en çok 50 karakter (üreticinin fabrika uygulamasının biçimi). Sonuna NUL eklenmez.
-- `GET_MSG` yanıt verisi: 4 sıfır bayt + metin, sonda NUL olabilir. Metin, 4. bayttan sonraki ilk NUL'a kadardır. Başlık sıfır değilse sayfa değeri yorumlamaz ve mesaj bölümünü kapatır.
+- `SET_MSG` yükü: 4 sıfır bayt + ASCII metin; **satır sonları `0x0A` olarak metne dahildir**. Toplam metin en çok 50 bayttır (satır sonları dahil; üreticinin fabrika uygulamasının sınırı). Sonuna NUL eklenmez.
+- `GET_MSG` yanıt verisi: 4 sıfır bayt + metin, sonda NUL olabilir. Metin, 4. bayttan sonraki ilk NUL'a kadardır; satır sonları korunur. Başlık sıfır değilse sayfa değeri yorumlamaz ve mesaj bölümünü kapatır.
 
 Gerçek VR-N76 yanıt verisi `0000000054413242495f4e373600` → metin `TA2BI_N76`.
 
@@ -89,6 +89,19 @@ Gerçek VR-N76 yanıt verisi `0000000054413242495f4e373600` → metin `TA2BI_N76
 ```
 
 Boş mesaj bu araçla yazılmaz (gerçek telsizde denenmedi).
+
+### Açılış ekranı düzeni (kod analizinden; cihazda bire bir test edilmedi)
+
+Kaynak: telsizin Bluetooth çipi uygulamasının (`vm.app`) açılış ekranı çizim işlevinin disassembly'si.
+
+- Başlık (4 bayt) ≤ 2 sözcükse (boş mesaj) varsayılan açılış ekranı çizilir.
+- Metin `0x0A` ile satırlara bölünür; her satır ayrı çizilir ve **ortalanır**: `x = (155 − genişlik) / 2`. Genişlik 155 px'i aşarsa `x` negatif olur ve satır ekran dışına taşar (hiçbir şey görünmez).
+- Satır aralığı **18 px**; yığın dikey ortalanır (kullanılabilir yükseklik 124 px → en çok 6 satır; araç 5 ile sınırlar).
+- Yazı tipi **orantılıdır**; `n76bt.js` içindeki tablo ASCII `0x20–0x7E` için piksel genişliklerini verir (örn. `i`=5, `W`=`M`=10, `m`=9, boşluk=4, `.`=5, `_`=8, çoğu harf ve rakam 8). Tablo dışı karakterler 8 px sayılır.
+- Araç satır başına **150 px** sınırı kullanır (155 px'in 5 px altı), en çok 5 satır ve 50 bayt. Örnekler: `TA2BI_N76` = 71 px, `TA2BI dard81.org.tr` = 135 px, `MURAT OZ TA2BI dard81.org.tr` = 202 px (taşar), `i`×30 = 150 px.
+- Örnek yük (`A` satır sonu `B`): `ff01000700020043 00000000 410a42`.
+
+Kullanıcının gerçek telsizde gözlemi bu kurallarla uyumludur (`TA2BI_N76` görünür, 202 px'lik tek satır görünmez), ancak kural cihazda sistematik olarak sınanmadı.
 
 ## Bluetooth adı örnekleri
 
@@ -127,7 +140,9 @@ Yazma öncesi zorunlu yedek (`vr-n76-geri-alma-1`) yalnız `get_did_payload`, `g
 | `SET_MSG` ile açılış mesajı yazma | gerçek VR-N76, Python aracı, yazıldı ve geri okundu |
 | `GET_DEV_INFO`, `GET_MSG` ve tüm salt okunur komutlar, kanal 0–31 dahil | gerçek VR-N76, Python sondası, yalnız okuma |
 | Web sayfasındaki yeni yollar (bilgi, mesaj yazma/geri alma, tam yedek, yedek dosyası geri alma) | yalnız simülatör ve birim testleri; gerçek telsize bu sayfadan hiçbir komut gönderilmedi |
-| 50 karakterlik veya boş açılış mesajı, ASCII dışı bayt içeren mesajın telsizdeki davranışı | denenmedi |
+| 50 baytlık veya boş açılış mesajı, ASCII dışı bayt içeren mesajın telsizdeki davranışı | denenmedi |
+| Açılış ekranı düzeni: çok satır, orantılı genişlik, 155 px taşma, 18 px aralık | telsiz yazılımının kod analizi; cihazda bire bir test edilmedi (kullanıcı gözlemi uyumlu) |
+| Çok satırlı mesajın web sayfasından yazma/geri okuma/geri alma, ekran önizlemesi | yalnız simülatör ve birim testleri |
 
 ## Davranış ve sınırlar
 

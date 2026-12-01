@@ -116,6 +116,21 @@ input[type=radio] { accent-color: var(--brand); width: 18px; height: 18px; margi
 .kv dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
 .kv dd.mono, .mono { font-family: var(--mono); font-size: 12.5px; font-weight: 500; overflow-wrap: anywhere; }
 .big { font-size: 17px; }
+#iMsg { white-space: pre-line; }
+textarea { width: 100%; min-height: 84px; margin-top: 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-family: var(--mono); font-size: 14px; font-weight: 400; line-height: 1.5; resize: vertical; }
+textarea:hover { border-color: var(--muted); }
+textarea:focus-visible { outline-offset: 0; border-color: var(--focus); }
+.msg-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 8px 20px; align-items: start; }
+.lines { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-family: var(--mono); font-size: 12.5px; }
+.lines li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 9px; border-radius: 6px; background: var(--surface-2); }
+.lines .t { overflow: hidden; text-overflow: ellipsis; white-space: pre; color: var(--muted); }
+.lines .px { white-space: nowrap; font-weight: 700; }
+.lines li.ok .px { color: var(--ok); }
+.lines li.bad { background: var(--bad-bg); }
+.lines li.bad .px { color: var(--bad); }
+.screen { display: block; width: 100%; max-width: 330px; height: auto; aspect-ratio: 5 / 4; background: #000; border: 6px solid #2a2f2e; border-radius: 12px; image-rendering: pixelated; }
+.screen-cap { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; }
+@media (max-width: 700px) { .msg-grid { grid-template-columns: minmax(0, 1fr); } }
 details.more { margin-top: 10px; }
 details.more summary { cursor: pointer; color: var(--brand-text); font-weight: 600; font-size: 13.5px; }
 .preview { margin-top: 10px; font-size: 13px; color: var(--muted); }
@@ -321,12 +336,23 @@ footer .ic { color: var(--brand); }
     </div>
     <div class="lock" id="lockMsg"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><span></span></div>
     <div id="msgBody">
-      <div class="row">
-        <label class="field grow" for="newMsg">Yeni açılış mesajı
-          <input type="text" id="newMsg" maxlength="50" autocomplete="off" spellcheck="false" placeholder="ör. TA2BI_N76"></label>
+      <div class="msg-grid">
+        <div>
+          <label class="field" for="newMsg">Yeni açılış mesajı (her satır ayrı ortalanır)
+            <textarea id="newMsg" rows="3" autocomplete="off" spellcheck="false" placeholder="ör. TA2BI_N76"></textarea></label>
+          <div class="row" style="margin-top:8px">
+            <button class="btn" id="wrapBtn" type="button">Satırlara böl</button>
+            <span class="counter" id="msgCount">0/50 bayt · 0/5 satır</span>
+          </div>
+          <ul class="lines" id="msgLines" aria-label="Satır genişlikleri"></ul>
+          <div class="row" style="margin-top:6px"><span class="status" id="msgMsg" role="status"></span></div>
+        </div>
+        <div>
+          <canvas class="screen" id="msgCanvas" width="320" height="256" role="img" aria-label="Telsiz ekranı önizlemesi (160x128)"></canvas>
+          <p class="screen-cap">Ekran önizlemesi (160×128, yaklaşık). Kırmızı satır ekrana sığmaz.</p>
+        </div>
       </div>
-      <div class="row" style="margin-top:6px"><span class="status" id="msgMsg" role="status"></span><span class="counter" id="msgCount">0/50</span></div>
-      <p class="note">En çok 50 karakter, yalnız ASCII (Türkçe harf ş, ı, ğ… yok). Mesaj telsiz açılırken ekranda görünür.</p>
+      <p class="note">Satır sonu (Enter) yeni satır başlatır; her satır ortalanır. En çok <b>5 satır</b>, satır başına en çok <b>150 px</b> (yazı tipi orantılıdır, harfler 4–10 px), toplam en çok <b>50 bayt</b> (satır sonları dahil); yalnız ASCII (Türkçe harf ş, ı, ğ… yok). 155 px'ten geniş satır ekran dışına taşar ve <b>hiçbir şey görünmez</b>. <b>Ekran düzeni kod analizine dayanır; önce 2 satırlık kısa bir mesajla deneyin.</b></p>
       <div class="preview">Gönderilecek (SET_MSG)<span class="mono" id="msgPreview">-</span></div>
       <div class="checks">
         <label><input type="checkbox" id="riskMsgChk"><span>Kalıcı bir değişiklik yaptığımı, yedeği kaydettiğimi ve riski kendimin üstlendiğimi onaylıyorum.</span></label>
@@ -440,6 +466,24 @@ function refresh() {
   validate();
 }
 
+const SCREEN_SCALE = 2;
+function drawScreen(text) {
+  const cv = $('msgCanvas'), ctx = cv.getContext('2d');
+  ctx.setTransform(SCREEN_SCALE, 0, 0, SCREEN_SCALE, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, N.SCREEN_W, N.SCREEN_H);
+  // 150 px güvenli alan kılavuzu (155 px merkez genişliğinde ortalı)
+  ctx.strokeStyle = '#2d3836'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+  const g0 = (155 - N.BOOT_MAX_PX) / 2 + .5, g1 = g0 + N.BOOT_MAX_PX;
+  ctx.beginPath(); ctx.moveTo(g0, 0); ctx.lineTo(g0, N.SCREEN_H); ctx.moveTo(g1, 0); ctx.lineTo(g1, N.SCREEN_H); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = '700 13px ui-monospace, Consolas, Menlo, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (!text) { ctx.fillStyle = '#5c6967'; ctx.font = '12px system-ui, sans-serif'; ctx.fillText('Önizleme', N.SCREEN_W / 2, N.SCREEN_H / 2); return; }
+  for (const ln of N.bootLayout(text)) {
+    ctx.fillStyle = ln.overflow || ln.px > N.BOOT_MAX_PX ? '#ff6a5c' : '#ffffff';
+    let x = ln.x;
+    for (const c of ln.metin) { const w = N.charWidthPx(c); if (c !== ' ') ctx.fillText(c, x + w / 2, ln.y + N.BOOT_LINE_PITCH / 2); x += w; }
+  }
+}
+
 function validate() {
   const name = $('newName').value;
   const nerr = name ? N.validateName(name) : null;
@@ -448,11 +492,20 @@ function validate() {
   $('writeBtn').disabled = busy || !radio || !didOrig || !backupSaved || !name || !!nerr || !$('riskChk').checked || (foreign && !$('foreignChk').checked);
 
   const msg = $('newMsg').value;
-  const merr = msg ? N.validateMsg(msg) : null;
-  setStatus($('msgMsg'), !msg ? '' : merr ? merr : '✓ geçerli', merr ? 'bad' : 'ok');
-  $('msgCount').textContent = msg.length + '/' + N.MSG_MAX;
-  $('msgPreview').textContent = msg && !merr ? N.toHex(N.buildFrame(N.GROUP_BASIC, N.CMD_SET_MSG, N.buildMsgPayload(msg))) : '-';
-  $('writeMsgBtn').disabled = busy || !radio || !didOrig || !msgOrig || !backupSaved || !msg || !!merr || !$('riskMsgChk').checked;
+  const r = N.validateBootMessage(msg);
+  const ul = $('msgLines'); ul.innerHTML = '';
+  if (msg) r.satirlar.forEach((s, i) => {
+    const li = document.createElement('li'); li.className = s.px > N.BOOT_MAX_PX ? 'bad' : 'ok';
+    const t = document.createElement('span'); t.className = 't'; t.textContent = (i + 1) + '. ' + (s.metin || '(boş satır)');
+    const px = document.createElement('span'); px.className = 'px'; px.textContent = s.px + ' / ' + N.BOOT_MAX_PX + ' px';
+    li.append(t, px); ul.appendChild(li);
+  });
+  setStatus($('msgMsg'), !msg ? '' : r.ok ? '✓ geçerli' : r.hatalar.join(' '), r.ok ? 'ok' : 'bad');
+  $('msgCount').textContent = r.bayt + '/' + N.MSG_MAX + ' bayt · ' + (msg ? r.satirlar.length : 0) + '/' + N.BOOT_MAX_LINES + ' satır';
+  $('msgCount').style.color = msg && (r.bayt > N.MSG_MAX || r.satirlar.length > N.BOOT_MAX_LINES) ? 'var(--bad)' : '';
+  $('msgPreview').textContent = msg && r.ok ? N.toHex(N.buildFrame(N.GROUP_BASIC, N.CMD_SET_MSG, N.buildMsgPayload(msg))) : '-';
+  drawScreen(msg);
+  $('writeMsgBtn').disabled = busy || !radio || !didOrig || !msgOrig || !backupSaved || !msg || !r.ok || !$('riskMsgChk').checked;
 }
 
 function showInfo(info) {
@@ -652,7 +705,7 @@ async function doWrite({ label, run, status, chip, result, onOk, failHint }) {
 
 const NAME_FAIL = '"Telsizden oku" ile mevcut değeri kontrol edin. Sorun sürerse yedek dosyanızla "Geri alma"yı kullanın.';
 const nameOk = d => '<b>Tamam.</b> Telsizde kayıtlı ad: <b>' + esc(d) + '</b>. Yeni ad <b>bir sonraki açılışta</b> görünür: telsizi kapatıp açın. Windows ve telefonlar eski adı önbellekten gösterebilir; Bluetooth taramasını yenileyin, gerekirse eşleşmeyi silip yeniden ekleyin.';
-const msgOk = t => '<b>Tamam.</b> Telsizde kayıtlı açılış mesajı: <b>' + esc(t) + '</b>. Telsizi kapatıp açınca ekranda görünür.';
+const msgOk = t => '<b>Tamam.</b> Telsizde kayıtlı açılış mesajı: <b style="white-space:pre-line">' + esc(t) + '</b>. Telsizi kapatıp açınca ekranda görünür.';
 
 async function writeName(blob, label, status, chip, result, hint) {
   await doWrite({
@@ -679,7 +732,8 @@ for (const id of ['newName', 'newMsg']) $(id).oninput = validate;
 for (const id of ['riskChk', 'foreignChk', 'riskMsgChk']) $(id).onchange = validate;
 
 $('writeBtn').onclick = () => writeName(N.withModel(didCur, $('newName').value), 'SET_DID', $('writeStatus'), $('chipName'), $('result'));
-$('writeMsgBtn').onclick = () => writeMsg($('newMsg').value, 'SET_MSG: "' + $('newMsg').value + '"', $('writeMsgStatus'), $('chipMsg'), $('msgResult'));
+$('writeMsgBtn').onclick = () => writeMsg($('newMsg').value, 'SET_MSG: ' + JSON.stringify($('newMsg').value), $('writeMsgStatus'), $('chipMsg'), $('msgResult'));
+$('wrapBtn').onclick = () => { $('newMsg').value = N.wrapBootMessage($('newMsg').value); validate(); $('newMsg').focus(); };
 
 const RES = $('restoreResult');
 $('restoreNameBtn').onclick = () => writeName(didOrig, 'GERİ ALMA, Bluetooth adı (oturum yedeği)', $('restoreNameStatus'), $('chipRestore'), RES);

@@ -973,3 +973,116 @@ test('"başka programda açık" açıklaması Chrome sekmesini ve pencereyi aç�
   assert.match(i.causes[0], /Chrome'u tamamen kapatıp açın/);
   assert.match(i.causes[0], /Bağlantıyı yenile/);
 });
+
+/* ---- ASCII çerçeve/şekil şablonları ---- */
+
+const TPL_SAMPLES = ['TA2BI', 'TA2BI\nMURAT OZ', 'TA2BI\nMURAT OZ\ndard81.org.tr'];
+
+test('şablonlar: altı şablon var, her biri yalnız yazdırılabilir ASCII üretir', () => {
+  assert.deepEqual(N.BOOT_TEMPLATES.map(t => t.id), ['star', 'double', 'bracket', 'arrow', 'fancy', 'card']);
+  assert.equal(N.TEMPLATE_MAX_LINES, 3);
+  for (const t of N.BOOT_TEMPLATES) for (const s of TPL_SAMPLES) {
+    const r = N.applyBootTemplate(t.id, s);
+    if (r.ok) assert.match(r.text, /^[\x20-\x7e\n]+$/, t.id);
+  }
+});
+
+test('şablonlar: örnek metinlerin çıktısı validateBootMessage\'dan geçer ya da anlamlı hata verir', () => {
+  for (const t of N.BOOT_TEMPLATES) for (const s of TPL_SAMPLES) {
+    const r = N.applyBootTemplate(t.id, s);
+    if (r.ok) {
+      const v = N.validateBootMessage(r.text);
+      assert.equal(v.ok, true, t.id + ' ' + JSON.stringify(s));
+      assert.equal(r.bayt, r.text.length);
+      assert.ok(v.satirlar.every(l => l.px <= 150) && v.satirlar.length <= 5 && r.text.length <= 50);
+    } else {
+      assert.equal(r.text, s, 'başarısızsa metin değişmez');
+      assert.ok(r.hatalar.length >= 1 && r.hatalar.every(h => typeof h === 'string' && h.length > 10), t.id);
+    }
+  }
+});
+
+test('şablonlar: tam çıktılar', () => {
+  const g = (id, s) => N.applyBootTemplate(id, s);
+  assert.equal(g('star', 'TA2BI').text, '*********\n* TA2BI *\n*********');
+  assert.equal(g('double', 'TA2BI\nMURAT OZ').text, '=========\nTA2BI\nMURAT OZ\n=========');
+  assert.equal(g('bracket', 'TA2BI\nMURAT OZ').text, '[ TA2BI ]\n[ MURAT OZ ]');
+  assert.equal(g('arrow', 'TA2BI').text, '>>> TA2BI <<<');
+  assert.equal(g('fancy', 'TA2BI\nMURAT OZ').text, '~ TA2BI ~\n~ MURAT OZ ~');
+  assert.equal(g('card', 'TA2BI\nMURAT OZ\ndard81.org.tr').text, 'TA2BI\n-------------\nMURAT OZ\ndard81.org.tr');
+  // fazladan boşluk ve boş satırlar atılır
+  assert.equal(g('bracket', '  TA2BI  \n\n  MURAT OZ ').text, '[ TA2BI ]\n[ MURAT OZ ]');
+});
+
+test('şablonlar: kenarlık genişliği metin satırlarının en genişine ±8 px yakın', () => {
+  for (const s of TPL_SAMPLES) {
+    for (const [id, plain] of [['star', false], ['double', true], ['card', true]]) {
+      const r = N.applyBootTemplate(id, s);
+      if (!r.ok) continue;
+      const lines = r.text.split('\n');
+      const border = lines.filter(l => /^([*=-])\1*$/.test(l));
+      const body = lines.filter(l => !/^([*=-])\1*$/.test(l));
+      assert.ok(border.length >= 1, id);
+      const target = Math.max(...body.map(N.textWidthPx));
+      for (const b of border) assert.ok(Math.abs(N.textWidthPx(b) - target) <= 8, `${id} ${JSON.stringify(s)}: ${N.textWidthPx(b)} vs ${target}`);
+    }
+  }
+  // sınır karakter genişlikleri (tablodan)
+  assert.deepEqual(['*', '=', '-', '~', '>', '<', '[', ']'].map(N.charWidthPx), [7, 7, 7, 8, 7, 7, 7, 7]);
+  // geniş metin: kenarlık yine ±8 içinde
+  const wide = N.applyBootTemplate('double', 'W'.repeat(10) + '\n' + 'MAVI');
+  assert.equal(wide.ok, true);
+  const lines = wide.text.split('\n');
+  assert.ok(Math.abs(N.textWidthPx(lines[0]) - 100) <= 8);
+});
+
+test('şablonlar: 50 bayt aşımı ve piksel aşımı reddedilir, gereken bayt/piksel söylenir, metin değişmez', () => {
+  const s = 'TA2BI\nMURAT OZ\ndard81.org.tr';
+  const star = N.applyBootTemplate('star', s);
+  assert.equal(star.ok, false);
+  assert.equal(star.text, s);
+  assert.match(star.hatalar[0], /Bu şablon 74 bayt gerektiriyor \(en çok 50\): metni en az 24 bayt kısaltın/);
+  const dbl = N.applyBootTemplate('double', s);
+  assert.equal(dbl.ok, false);
+  assert.match(dbl.hatalar.join('|'), /56 bayt gerektiriyor.*en az 6 bayt/);
+  // piksel aşımı: metin kendi başına 150'ye yakın, çerçeve taşırır
+  const px = N.applyBootTemplate('star', 'i'.repeat(28));      // 140 px + 22 = 162 px
+  assert.equal(px.ok, false);
+  assert.match(px.hatalar.join('|'), /2\. satır 162 px gerektiriyor \(en çok 150 px\)/);
+  // Türkçe karakter, çok satır, boş metin, tek satırlı kart, bilinmeyen şablon
+  assert.match(N.applyBootTemplate('bracket', 'Türkçe').hatalar[0], /ASCII/);
+  assert.match(N.applyBootTemplate('bracket', 'a\nb\nc\nd').hatalar[0], /en çok 3 satırlı.*4 satır/);
+  assert.match(N.applyBootTemplate('bracket', '  \n ').hatalar[0], /Önce mesaj metnini yazın/);
+  assert.match(N.applyBootTemplate('card', 'TA2BI').hatalar[0], /en az 2 satır/);
+  assert.match(N.applyBootTemplate('yok', 'A').hatalar[0], /Bilinmeyen/);
+});
+
+test('şablon çıktısı gerçek yazma yoluyla da geçerli: SET_MSG yükü ve sahte telsizde gidiş-dönüş', async () => {
+  const r = N.applyBootTemplate('bracket', 'TA2BI\nMURAT OZ');
+  assert.equal(r.ok, true);
+  const { sim, radio } = session({ msg: 'ESKI' });
+  await radio.getMsg();
+  const back = await radio.setMsg(r.text);
+  assert.equal(back.text, '[ TA2BI ]\n[ MURAT OZ ]');
+  assert.equal(sim.msg, back.text);
+  // şablon yalnız metni düzenler: şablon uygulamak telsize hiçbir şey göndermez
+  const before = sim.writes.length;
+  N.applyBootTemplate('star', 'TA2BI');
+  assert.equal(sim.writes.length, before);
+});
+
+test('şablon geri al: tek adım, başarısız uygulama geri al durumunu değiştirmez', () => {
+  const s = N.createTemplateSession();
+  assert.equal(s.canUndo(), false);
+  assert.equal(s.undo(), null);
+  const a = s.apply('bracket', 'TA2BI');
+  assert.equal(a.ok, true);
+  assert.equal(s.canUndo(), true);
+  const bad = s.apply('star', 'TA2BI\nMURAT OZ\ndard81.org.tr');      // sığmaz
+  assert.equal(bad.ok, false);
+  assert.equal(s.undo(), 'TA2BI');                                    // önceki başarılı uygulamanın öncesi
+  assert.equal(s.canUndo(), false);                                   // tek adım
+  assert.equal(s.undo(), null);
+  s.apply('arrow', 'A\nB'); s.apply('fancy', '>>> A <<<\n>>> B <<<');
+  assert.equal(s.undo(), '>>> A <<<\n>>> B <<<');                     // en son uygulamanın öncesi
+});

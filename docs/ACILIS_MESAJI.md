@@ -21,6 +21,25 @@ VGC VR-N76'da açılış mesajı olarak kısa bir metin (`TA2BI_N76`, 71 px) aç
 | Toplam | en çok **50 bayt** (satır sonları dahil) | Üretici sınırı |
 | Boş mesaj | yazılmaz | Boş mesaj varsayılan ekranı çizer |
 
+
+## ASCII çerçeve/şekil şablonları
+Web sayfası, mesaj kutusundaki metnin satırlarını (en çok 3 satır, boş satırlar atılır) süsleyen şablonlar sunar (`applyBootTemplate`, `BOOT_TEMPLATES`; `n76bt.js`). Şablon yalnız metni düzenler; telsize hiçbir şey göndermez. Her şablon yalnız `0x20–0x7E` kullanır; sonuç `validateBootMessage` ile denetlenir (150 px/satır, 5 satır, 50 bayt) ve sığmazsa **metin değişmez**, gereken bayt/piksel Türkçe yazılır. **Geri al** tek adımdır (`createTemplateSession`).
+
+Kenarlık satırı, en geniş (süslenmiş) metin satırının genişliğine en yakın tekrar sayısıyla kurulur: karakter genişliği `*`=7, `=`=7, `-`=7 px olduğundan fark en çok 3,5 px'tir (gereksinim ±8 px). Telsiz satırları ortaladığı için dolgu boşluğu eklenmez.
+
+| Şablon | Biçim |
+|---|---|
+| Yıldız çerçeve | üst/alt `*` kenarlık; satırlar `* METIN *` |
+| Çift çizgi | üst/alt `=` kenarlık; metin aynen |
+| Köşeli | `[ METIN ]` (her satır) |
+| Oklu | `>>> METIN <<<` (her satır) |
+| Süslü | `~ METIN ~` (her satır, kenarlık yok) |
+| Ayraçlı kart | ilk satır, `-` ayraç, sonraki satırlar (en az 2 satır) |
+
+Örnek sığma sonuçları (`TA2BI` / `MURAT OZ` / `dard81.org.tr`, 3 satır): köşeli 40 bayt ve süslü 40 bayt, ayraçlı kart 42 bayt sığar; yıldız çerçeve 74 bayt, çift çizgi 56 bayt, oklu 52 bayt 50 baytı aşar ve reddedilir.
+
+**Doğrulama:** yalnız simülatör ve birim testleri. Şablonların gerçek telsizde ekran görünümü (özellikle `*`, `=`, `~` kenarlıklarının görünümü ve ortalama) denenmedi; kullanıcı deneyecek. Önce kısa (2 satırlık) bir mesajla deneyin.
+
 ## Doğrulama durumu
 | Ne | Durum |
 |---|---|

@@ -122,6 +122,10 @@ input[type=radio] { accent-color: var(--brand); width: 18px; height: 18px; margi
 textarea { width: 100%; min-height: 84px; margin-top: 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-family: var(--mono); font-size: 14px; font-weight: 400; line-height: 1.5; resize: vertical; }
 textarea:hover { border-color: var(--muted); }
 textarea:focus-visible { outline-offset: 0; border-color: var(--focus); }
+select { width: 100%; min-height: 44px; margin-top: 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; }
+select:hover { border-color: var(--muted); }
+select:focus-visible { outline-offset: 0; border-color: var(--focus); }
+.tpl { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .msg-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 8px 20px; align-items: start; }
 .lines { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-family: var(--mono); font-size: 12.5px; }
 .lines li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 9px; border-radius: 6px; background: var(--surface-2); }
@@ -185,7 +189,7 @@ footer .ic { color: var(--brand); }
 }
 /* dokunmatik ve dar ekranlar: ≥44 px hedefler, iOS'un yakınlaştırmasını önlemek için ≥16 px yazı */
 @media (pointer: coarse), (max-width: 700px) {
-  input[type=text], textarea { font-size: 16px; }
+  input[type=text], textarea, select { font-size: 16px; }
   summary { min-height: 44px; display: flex; align-items: center; }
   .hero a.gh { min-height: 44px; }
   input[type=radio] { width: 22px; height: 22px; }
@@ -384,13 +388,23 @@ footer .ic { color: var(--brand); }
       <div class="msg-grid">
         <div>
           <label class="field" for="newMsg">Yeni açılış mesajı (her satır ayrı ortalanır)
-            <textarea id="newMsg" rows="3" autocomplete="off" spellcheck="false" placeholder="ör. TA2BI_N76"></textarea></label>
+            <textarea id="newMsg" rows="5" autocomplete="off" spellcheck="false" placeholder="ör. TA2BI_N76"></textarea></label>
           <div class="row" style="margin-top:8px">
             <button class="btn" id="wrapBtn" type="button">Satırlara böl</button>
             <span class="counter" id="msgCount">0/50 bayt · 0/5 satır</span>
           </div>
           <ul class="lines" id="msgLines" aria-label="Satır genişlikleri"></ul>
           <div class="row" style="margin-top:6px"><span class="status" id="msgMsg" role="status"></span></div>
+          <div class="tpl">
+            <label class="field" for="tplSel">Şablon (metnin satırlarını süsler)
+              <select id="tplSel"></select></label>
+            <div class="row" style="margin-top:8px">
+              <button class="btn" id="tplApplyBtn" type="button">Şablonu uygula</button>
+              <button class="btn" id="tplUndoBtn" type="button" disabled>Geri al</button>
+            </div>
+            <p class="note" id="tplHint" style="margin:8px 0 0"></p>
+            <div class="row" style="margin-top:6px"><span class="status" id="tplMsg" role="status"></span></div>
+          </div>
         </div>
         <div>
           <canvas class="screen" id="msgCanvas" width="320" height="256" role="img" aria-label="Telsiz ekranı önizlemesi (160x128)"></canvas>
@@ -925,6 +939,26 @@ for (const id of ['riskChk', 'foreignChk', 'riskMsgChk']) $(id).onchange = valid
 $('writeBtn').onclick = () => writeName(N.withModel(didCur, $('newName').value), 'SET_DID', $('writeStatus'), $('chipName'), $('result'));
 $('writeMsgBtn').onclick = () => writeMsg($('newMsg').value, 'SET_MSG: ' + JSON.stringify($('newMsg').value), $('writeMsgStatus'), $('chipMsg'), $('msgResult'));
 $('wrapBtn').onclick = () => { $('newMsg').value = N.wrapBootMessage($('newMsg').value); validate(); $('newMsg').focus(); };
+
+/* ---- ASCII çerçeve/şekil şablonları: yalnız kutudaki metni düzenler, telsize bir şey göndermez ---- */
+const tpl = N.createTemplateSession();
+for (const t of N.BOOT_TEMPLATES) { const o = document.createElement('option'); o.value = t.id; o.textContent = t.name; $('tplSel').appendChild(o); }
+function tplHint() {
+  const t = N.BOOT_TEMPLATES.find(x => x.id === $('tplSel').value);
+  $('tplHint').textContent = 'Örnek: ' + t.ornek + '. En çok ' + N.TEMPLATE_MAX_LINES + ' satırlık metin süslenir. Şablon yalnız kutudaki metni düzenler, telsize bir şey göndermez; sonucu önizlemede ve sayaçlarda kontrol edin.';
+}
+$('tplSel').onchange = tplHint; tplHint();
+$('tplApplyBtn').onclick = () => {
+  const r = tpl.apply($('tplSel').value, $('newMsg').value);
+  if (r.ok) { $('newMsg').value = r.text; setStatus($('tplMsg'), '✓ Şablon uygulandı (' + r.bayt + ' bayt, ' + r.satirlar.length + ' satır). Beğenmezseniz "Geri al".', 'ok'); }
+  else setStatus($('tplMsg'), r.hatalar.join(' '), 'bad');
+  $('tplUndoBtn').disabled = !tpl.canUndo(); validate();
+};
+$('tplUndoBtn').onclick = () => {
+  const p = tpl.undo();
+  if (p !== null) { $('newMsg').value = p; setStatus($('tplMsg'), 'Önceki metin geri yüklendi.', 'ok'); }
+  $('tplUndoBtn').disabled = !tpl.canUndo(); validate();
+};
 
 const RES = $('restoreResult');
 $('restoreNameBtn').onclick = () => writeName(didOrig, 'GERİ ALMA, Bluetooth adı (oturum yedeği)', $('restoreNameStatus'), $('chipRestore'), RES);

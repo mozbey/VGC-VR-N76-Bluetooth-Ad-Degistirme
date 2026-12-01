@@ -261,6 +261,62 @@
     });
   }
 
+  /* ---- ASCII çerçeve/şekil şablonları (yalnız metni düzenler; telsize bir şey göndermez) ---- */
+
+  const TEMPLATE_MAX_LINES = 3;     // şablon en çok 3 satırlık metni süsler
+  const maxPx = lines => lines.reduce((m, l) => Math.max(m, textWidthPx(l)), 0);
+  /** Genişliği hedef piksele en yakın (yarım karakter içinde) kenarlık: ch tekrarı. */
+  const borderOf = (ch, targetPx) => ch.repeat(Math.max(1, Math.round(targetPx / charWidthPx(ch))));
+
+  /** id, ad, örnek ve build(satırlar) → süslenmiş satırlar. Telsiz her satırı ortaladığı için dolgu boşluğu eklenmez. */
+  const BOOT_TEMPLATES = [
+    { id: 'star', name: 'Yıldız çerçeve', ornek: '* METIN * (üstte ve altta * kenarlık)', min: 1,
+      build: L => { const body = L.map(l => '* ' + l + ' *'); const b = borderOf('*', maxPx(body)); return [b, ...body, b]; } },
+    { id: 'double', name: 'Çift çizgi', ornek: '==== kenarlık (üstte ve altta), metin aynen', min: 1,
+      build: L => { const b = borderOf('=', maxPx(L)); return [b, ...L, b]; } },
+    { id: 'bracket', name: 'Köşeli', ornek: '[ METIN ]', min: 1, build: L => L.map(l => '[ ' + l + ' ]') },
+    { id: 'arrow', name: 'Oklu', ornek: '>>> METIN <<<', min: 1, build: L => L.map(l => '>>> ' + l + ' <<<') },
+    { id: 'fancy', name: 'Süslü', ornek: '~ METIN ~ (kenarlıksız)', min: 1, build: L => L.map(l => '~ ' + l + ' ~') },
+    { id: 'card', name: 'Ayraçlı kart', ornek: 'ilk satır, ---- ayraç, sonraki satırlar (çağrı işareti / isim / adres)', min: 2,
+      build: L => [L[0], borderOf('-', maxPx(L)), ...L.slice(1)] },
+  ];
+
+  /**
+   * Şablonu uygular: metnin satırlarını (en çok 3, boş satırlar atılır) süsler ve sonucu validateBootMessage ile denetler.
+   * → { ok, text, hatalar[], bayt, satirlar }. Sığmazsa ok:false, text değişmez, hatalar gereken bayt/pikseli söyler.
+   */
+  function applyBootTemplate(id, text) {
+    const original = typeof text === 'string' ? text : '';
+    const fail = hatalar => ({ ok: false, text: original, hatalar, bayt: original.length, satirlar: original.split('\n').map(metin => ({ metin, px: textWidthPx(metin) })) });
+    const tpl = BOOT_TEMPLATES.find(t => t.id === id);
+    if (!tpl) return fail(['Bilinmeyen şablon.']);
+    const raw = original.split('\n').map(s => s.trim()).filter(Boolean);
+    if (!raw.length) return fail(['Önce mesaj metnini yazın; şablon yazdığınız satırları süsler.']);
+    if (!isMsgText(raw.join('\n'))) return fail(['Yalnız ASCII karakterler kullanılabilir (Türkçe harf ş, ı, ğ… yok); şablon uygulanmadı.']);
+    if (raw.length > TEMPLATE_MAX_LINES) return fail(['Şablon en çok ' + TEMPLATE_MAX_LINES + ' satırlı metinle kullanılır (şu an ' + raw.length + ' satır): fazla satırları silin.']);
+    if (raw.length < tpl.min) return fail([tpl.name + ' şablonu için en az ' + tpl.min + ' satır gerekir (ilk satır başlık, ayraçtan sonra diğer satırlar).']);
+    const out = tpl.build(raw).join('\n');
+    const v = validateBootMessage(out);
+    if (!v.ok) {
+      const m = [];
+      if (v.bayt > MSG_MAX) m.push('Bu şablon ' + v.bayt + ' bayt gerektiriyor (en çok ' + MSG_MAX + '): metni en az ' + (v.bayt - MSG_MAX) + ' bayt kısaltın.');
+      if (v.satirlar.length > BOOT_MAX_LINES) m.push('Bu şablon ' + v.satirlar.length + ' satır gerektiriyor (en çok ' + BOOT_MAX_LINES + ').');
+      v.satirlar.forEach((s, i) => { if (s.px > BOOT_MAX_PX) m.push('Bu şablonda ' + (i + 1) + '. satır ' + s.px + ' px gerektiriyor (en çok ' + BOOT_MAX_PX + ' px): metni kısaltın veya başka şablon seçin.'); });
+      return fail(m.length ? m : v.hatalar);
+    }
+    return { ok: true, text: out, hatalar: [], bayt: v.bayt, satirlar: v.satirlar };
+  }
+
+  /** Tek adımlık "Geri al" için: başarılı uygulamadan önceki metni tutar. */
+  function createTemplateSession() {
+    let prev = null;
+    return {
+      apply(id, text) { const r = applyBootTemplate(id, text); if (r.ok) prev = text; return r; },
+      canUndo() { return prev !== null; },
+      undo() { const p = prev; prev = null; return p; },
+    };
+  }
+
   /* ---- İzin listesi ---- */
 
   const noPayload = p => p.length === 0;
@@ -948,7 +1004,7 @@
     BOOT_MAX_PX, BOOT_MAX_LINES, BOOT_LINE_PITCH, SCREEN_W, SCREEN_H,
     toHex, fromHex, buildFrame, FrameParser, validateName, parseDid, withModel,
     parseDevInfo, validateMsg, buildMsgPayload, parseMsg, isReadAllowed,
-    textWidthPx, validateBootMessage, wrapBootMessage, bootLayout, charWidthPx,
+    textWidthPx, validateBootMessage, wrapBootMessage, bootLayout, charWidthPx, BOOT_TEMPLATES, TEMPLATE_MAX_LINES, applyBootTemplate, createTemplateSession,
     makeRestoreJson, makeBackupJson, parseBackupFile,
     Radio, createSimulator, defaultBlob, CONNECT_TIMEOUT_MS, explainPortError, openPort, closeSerial,
     SPP_UUID, PROBE_MS, AUTO_OPEN_MS, describePort, requestSerialPort, openSerialLink, probeRadio, findRadioPort, explainAutoFind, releaseOpenPorts, createTabCoordinator,

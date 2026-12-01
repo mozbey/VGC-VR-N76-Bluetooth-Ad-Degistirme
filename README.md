@@ -66,6 +66,21 @@ Telsiz açılış mesajını satır sonu (`0x0A`) ile satırlara böler, her sat
 - **Satırlara böl** düğmesi kelimeleri 150 px'e kadar sarar. 160×128 ekran önizlemesi satırları ortalanmış ve dikey ortalı çizer.
 - Geri alma (oturum ilk değeri veya yedek dosyası) satır sonlu veya taşan bir mesajı da olduğu gibi geri yazar; yalnız bayt kuralı (ASCII + satır sonu, 1–50 bayt) aranır.
 
+#### ASCII çerçeve/şekil şablonları
+
+Mesaj kutusunun altındaki **Şablon** listesi ve **Şablonu uygula** düğmesi, kutudaki metnin satırlarını (en çok **3** satır, boş satırlar atılır) süsler. Şablon **yalnız metni düzenler, telsize hiçbir şey göndermez**; sonuç hemen önizlemede ve piksel sayaçlarında görünür, yazmak için yedek/risk kutuları yine gerekir. **Geri al** (tek adım) şablondan önceki metni geri getirir. Telsiz her satırı ortaladığı için dolgu boşluğu eklenmez; kenarlık satırlarının piksel genişliği, en geniş metin satırına ±8 px (pratikte ±4 px) yakın seçilir (`*`, `=`, `-` = 7 px, `~` = 8 px, boşluk = 4 px).
+
+| Şablon | Biçim | Örnek (`TA2BI` / `MURAT OZ`) |
+|---|---|---|
+| Yıldız çerçeve | üst/alt `*` kenarlık, satırlar `* METIN *` | `************` / `* TA2BI *` / `* MURAT OZ *` / `************` |
+| Çift çizgi | üst/alt `=` kenarlık, metin aynen | `=========` / `TA2BI` / `MURAT OZ` / `=========` |
+| Köşeli | her satır `[ METIN ]` | `[ TA2BI ]` / `[ MURAT OZ ]` |
+| Oklu | her satır `>>> METIN <<<` | `>>> TA2BI <<<` / `>>> MURAT OZ <<<` |
+| Süslü | her satır `~ METIN ~`, kenarlıksız | `~ TA2BI ~` / `~ MURAT OZ ~` |
+| Ayraçlı kart | ilk satır, `-` ayraç, sonraki satırlar (çağrı işareti / isim / adres) | `TA2BI` / `---------` / `MURAT OZ` |
+
+Sonuç `validateBootMessage` ile denetlenir (150 px/satır, en çok 5 satır, en çok 50 bayt). **Sığmazsa metin değişmez** ve nedeni yazılır, örn. "Bu şablon 74 bayt gerektiriyor (en çok 50): metni en az 24 bayt kısaltın." (3 satırlık `TA2BI` / `MURAT OZ` / `dard81.org.tr` metni için yıldız çerçeve: 74 bayt; çift çizgi: 56 bayt; oklu: 52 bayt). Ayraçlı kart en az 2 satır ister. Şablonlar yalnız simülatör ve birim testleriyle doğrulandı; **gerçek telsizde ekran görünümü denenmedi** (kullanıcı deneyecek).
+
 > **Gerçek VR-N76'da denendi:** web sayfasıyla yazılan **5 satırlık** açılış mesajının tamamı telsiz açılışında düzgün göründü (kullanıcı testi). Yine de ilk denemede kısa, 2 satırlık bir mesajla başlayın.
 
 Ayrıntılı analiz, piksel tablosu ve çevrimdışı denetim aracı: [docs/ACILIS_MESAJI.md](docs/ACILIS_MESAJI.md), [data/font_genislik_v150.json](data/font_genislik_v150.json), [tools/acilis_mesaji_kontrol.py](tools/acilis_mesaji_kontrol.py).

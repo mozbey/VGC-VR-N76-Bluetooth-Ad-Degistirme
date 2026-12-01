@@ -159,7 +159,8 @@ Yazma öncesi zorunlu yedek (`vr-n76-geri-alma-1`) yalnız `get_did_payload`, `g
 | `GET_DID`, `SET_DID`, güç döngüsüyle yeni ad | gerçek VR-N76, Python/WinRT aracı |
 | `SET_MSG` ile açılış mesajı yazma | gerçek VR-N76, Python aracı, yazıldı ve geri okundu |
 | `GET_DEV_INFO`, `GET_MSG` ve tüm salt okunur komutlar, kanal 0–31 dahil | gerçek VR-N76, Python sondası, yalnız okuma |
-| Web sayfasındaki yeni yollar (bilgi, mesaj yazma/geri alma, tam yedek, yedek dosyası geri alma) | yalnız simülatör ve birim testleri; gerçek telsize bu sayfadan hiçbir komut gönderilmedi |
+| Web sayfasından (Bluetooth COM portu, Web Serial) bağlanma, Bluetooth adı ve açılış mesajı yazma | gerçek VR-N76'da çalıştı (kullanıcı testi: adı ve açılış mesajını bu sayfayla yazdı, telsizden okuyarak doğrulandı) |
+| Web sayfasındaki tam yedek ve yedek dosyasıyla geri alma | yalnız simülatör ve birim testleri; gerçek telsizde bu yollar sayfadan denenmedi |
 | 50 baytlık veya boş açılış mesajı, ASCII dışı bayt içeren mesajın telsizdeki davranışı | denenmedi |
 | Açılış ekranı düzeni: çok satır, orantılı genişlik, 155 px taşma, 18 px aralık | telsiz yazılımının kod analizi; **5 satırlık mesaj gerçek VR-N76'da düzgün göründü** (kullanıcı testi); tek tek piksel ölçümü ve ortalama ayrıca ölçülmedi |
 | Çok satırlı mesajın web sayfasından yazılması | gerçek VR-N76'da çalıştı (kullanıcı testi: 5 satır yazıldı ve görüntülendi); geri okuma/geri alma ve ekran önizlemesinin doğruluğu gerçek telsizde ayrıca denenmedi, simülatör ve birim testleriyle doğrulandı |

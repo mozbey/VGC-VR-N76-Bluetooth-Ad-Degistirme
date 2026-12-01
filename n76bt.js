@@ -345,7 +345,10 @@
       this._guard(cmd, payload);
       if (this.pending) throw new Error('Önceki istek sürüyor');
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { this.pending = null; reject(new Error('Telsiz yanıt vermedi (zaman aşımı)')); }, this.timeoutMs);
+        const timer = setTimeout(() => {
+          this.pending = null;
+          reject(Object.assign(new Error('Telsiz yanıt vermedi (zaman aşımı)'), { name: 'RadioTimeout' }));
+        }, this.timeoutMs);
         this.pending = { group: GROUP_BASIC, cmd, resolve, timer };
         this.io.write(buildFrame(GROUP_BASIC, cmd, payload)).catch(e => { this.pending = null; clearTimeout(timer); reject(e); });
       });
@@ -460,7 +463,7 @@
 
   const CONNECT_TIMEOUT_MS = 60000;
 
-  const CAUSE_BUSY = 'Port başka bir yerde açık: bu sayfanın diğer sekmeleri/pencereleri veya başka bir program (terminal, HTCommander, resmî uygulama) tutuyor olabilir. Bu sayfada "Bağlantıyı kes"e basın, bu sayfanın diğer sekmelerini kapatın; olmazsa Chrome\'u tamamen kapatıp yeniden açın.';
+  const CAUSE_BUSY = 'Port başka bir yerde açık: COM portu başka bir programda (terminal, HTCommander, resmî uygulama) ya da Chrome\'un başka bir sekmesinde/penceresinde açık olabilir (bu sayfanın diğer sekmeleri dahil). O sekmeleri kapatın veya Chrome\'u tamamen kapatıp açın; bu sayfada "Bağlantıyı kes"e ya da "Bağlantıyı yenile"ye de basabilirsiniz.';
   const CAUSE_WRONG = 'Yanlış COM portu seçilmiş olabilir: Windows\'ta iki Bluetooth COM portu bulunur, biri "giden" biri "gelen". Yalnız giden olan telsize bağlanır. Listedeki diğer Bluetooth COM portunu deneyin ("Başka port seç").';
   const CAUSE_PHONE = 'Telsiz telefona veya başka bir uygulamaya bağlı olabilir (telsiz aynı anda tek seri istemci kabul eder). Onların Bluetooth\'unu veya uygulamasını kapatın, telsizi kapatıp açın.';
   const CAUSE_STALE = 'Telsiz yeniden başladıysa eski bağlantı bayat kalmış olabilir. Windows\'ta eşleşmeyi ve giden COM portunu kontrol edin (Ayarlar → Bluetooth ve cihazlar → Diğer Bluetooth ayarları → COM Bağlantı Noktaları); gerekirse eşleşmeyi silip yeniden ekleyin.';
@@ -475,6 +478,11 @@
     const detail = (name !== 'Error' ? name + ': ' : '') + msg;
     const mk = (kind, title, causes) => ({ kind, title, detail, causes });
     if (name === 'NotFoundError' && phase === 'pick') return mk('cancel', 'Port seçilmedi.', []);
+    if (name === 'RadioTimeout' || name === 'NoReply') return mk('no-reply', 'Port açıldı ama telsiz yanıt vermiyor.', [
+      'Büyük olasılıkla gelen (incoming) COM portunu seçtiniz: Windows\'ta iki Bluetooth COM portu bulunur, yalnız giden (outgoing) olan telsize bağlanır; gelen porta open() başarılı olur ama telsiz yanıt vermez. "Başka port seç…" ile diğerini deneyin.',
+      'Telsiz başka bir istemciye (telefon/uygulama) bağlı olabilir. Onların Bluetooth\'unu veya uygulamasını kapatın, telsizi kapatıp açın; sonra "Aynı portu yeniden sına".',
+      'Port bu sayfanın başka bir sekmesinde ya da başka bir programda açıkken de yanıt gelmeyebilir: "Diğer sekmedeki bağlantıyı kapat" veya "Bağlantıyı yenile"yi deneyin.',
+    ]);
     if (name === 'TimeoutError') return mk('timeout', 'Bluetooth bağlantısı zamanında kurulamadı.', [
       'Telsiz kapalı, menzil dışında veya Bluetooth\'u kapalı olabilir. Telsizi açın, bilgisayara yaklaştırın ve tekrar deneyin.',
       CAUSE_PHONE, CAUSE_WRONG, CAUSE_STALE,
@@ -530,6 +538,159 @@
     try { if (h.reader) { await h.reader.cancel(); h.reader.releaseLock(); } } catch (e) {}
     try { if (h.writer) h.writer.releaseLock(); } catch (e) {}
     try { if (h.port) await h.port.close(); } catch (e) {}
+  }
+
+  /* ---- Web Serial: port bilgisi, seçici, açma + telsiz sınaması, otomatik bulma ---- */
+
+  const SPP_UUID = '00001101-0000-1000-8000-00805f9b34fb';
+  const PROBE_MS = 8000;           // açılıştan sonra GET_DEV_INFO ile sınama süresi
+  const AUTO_OPEN_MS = 25000;      // "Otomatik bul": port başına açma süresi
+
+  /** SerialPort.getInfo() → { kind: 'bluetooth'|'usb'|'unknown', text } (kullanıcıya gösterilecek kısa açıklama). */
+  function describePort(port) {
+    let info = {};
+    try { info = (port && typeof port.getInfo === 'function' && port.getInfo()) || {}; } catch (_) { info = {}; }
+    const hx = n => '0x' + Number(n).toString(16).toUpperCase().padStart(4, '0');
+    if (info.bluetoothServiceClassId !== undefined) return { kind: 'bluetooth', text: 'Bluetooth seri (hizmet ' + info.bluetoothServiceClassId + ')' };
+    if (info.usbVendorId !== undefined) {
+      return { kind: 'usb', text: 'USB seri (VID ' + hx(info.usbVendorId) + (info.usbProductId !== undefined ? ', PID ' + hx(info.usbProductId) : '') + '); telsiz Bluetooth\'tan bağlanır, bu port telsiz olmayabilir' };
+    }
+    return { kind: 'unknown', text: 'seri port (tür bilgisi yok; Windows sanal Bluetooth COM portu olabilir)' };
+  }
+
+  /**
+   * Port seçici. Önce Bluetooth seri hizmeti süzgeciyle (varsa) dener; tarayıcı desteklemiyorsa (TypeError/NotSupportedError)
+   * sessizce süzgeçsiz requestPort'a döner. opts.filtered=false: doğrudan süzgeçsiz. İptal (NotFoundError) aynen iletilir.
+   */
+  async function requestSerialPort(serial, opts) {
+    if (opts && opts.filtered === false) return serial.requestPort();
+    try {
+      return await serial.requestPort({ filters: [{ bluetoothServiceClassId: SPP_UUID }], allowedBluetoothServiceClassIds: [SPP_UUID] });
+    } catch (e) {
+      if (e && (e.name === 'TypeError' || e.name === 'NotSupportedError')) return serial.requestPort();
+      throw e;
+    }
+  }
+
+  /**
+   * Portu açar (zaman aşımlı), okuma döngüsünü başlatır. opts: { baudRate, timeoutMs, onTick, onData(u8), onClose(why) }.
+   * → { port, write(u8), close(), onClose }. Okuma kendiliğinden biterse (cihaz kayboldu) link.onClose(why) çağrılır;
+   * close() ile kapatılırsa çağrılmaz. Açıldıktan sonra bir adım başarısız olursa port bırakılır.
+   */
+  async function openSerialLink(port, opts) {
+    const o = opts || {};
+    await openPort(port, { baudRate: o.baudRate || 115200 }, o.timeoutMs, o.onTick);
+    let writer = null, reader = null;
+    try { writer = port.writable.getWriter(); reader = port.readable.getReader(); }
+    catch (e) { await closeSerial({ reader, writer, port }); throw e; }
+    let closed = false;
+    const link = {
+      port,
+      onClose: o.onClose || null,
+      write: u8 => writer.write(u8),
+      async close() { closed = true; await closeSerial({ reader, writer, port }); },
+    };
+    (async () => {
+      let why = null;
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) { why = 'Seri port kapandı.'; break; }
+          if (value && o.onData) o.onData(value);
+        }
+      } catch (e) { why = 'Okuma durdu: ' + e.message; }
+      if (!closed && why && link.onClose) link.onClose(why);
+    })();
+    return link;
+  }
+
+  /** Yalnız salt okunur GET_DEV_INFO ile telsizin yanıt verip vermediğini dener. → { ok, info } | { ok:false, error } */
+  async function probeRadio(radio, ms) {
+    const old = radio.timeoutMs;
+    radio.timeoutMs = ms || PROBE_MS;
+    try { return { ok: true, info: await radio.getDevInfo() }; }
+    catch (e) { return { ok: false, error: e }; }
+    finally { radio.timeoutMs = old; }
+  }
+
+  /**
+   * "Otomatik bul": izinli portları sırayla (varsa tercih edilen önce) açar, GET_DEV_INFO ile sınar, ilk yanıt verenle durur;
+   * yanıt vermeyenleri/açılamayanları kapatır. opts: { preferred, openTimeoutMs, probeMs, onAttempt(port, i, n) }.
+   * → { found:true, port, link, radio, info, tried } | { found:false, tried:[{ port, reason:'open-failed'|'no-reply', error }] }
+   */
+  async function findRadioPort(ports, opts) {
+    const o = opts || {};
+    const order = o.preferred && ports.includes(o.preferred) ? [o.preferred, ...ports.filter(p => p !== o.preferred)] : ports.slice();
+    const tried = [];
+    for (let i = 0; i < order.length; i++) {
+      const port = order[i];
+      if (o.onAttempt) o.onAttempt(port, i, order.length);
+      let link = null;
+      const radio = new Radio({ write: u8 => link.write(u8) }, o.probeMs || PROBE_MS);
+      try {
+        link = await openSerialLink(port, { timeoutMs: o.openTimeoutMs || AUTO_OPEN_MS, onData: u8 => radio.feed(u8) });
+      } catch (e) { tried.push({ port, reason: 'open-failed', error: e }); continue; }
+      const pr = await probeRadio(radio, o.probeMs || PROBE_MS);
+      if (pr.ok) return { found: true, port, link, radio, info: pr.info, tried };
+      tried.push({ port, reason: 'no-reply', error: pr.error });
+      await link.close();
+    }
+    return { found: false, tried };
+  }
+
+  /** "Otomatik bul" başarısızsa gösterilecek açıklama. */
+  function explainAutoFind(tried) {
+    const lines = tried.map((t, i) => (i + 1) + '. ' + describePort(t.port).text + ': ' + (t.reason === 'no-reply' ? 'açıldı ama telsiz yanıt vermedi' : 'açılamadı (' + ((t.error && t.error.message) || '?') + ')'));
+    return {
+      kind: 'autofail',
+      title: 'Otomatik bul: yanıt veren port bulunamadı.',
+      detail: lines.join(' · '),
+      causes: [CAUSE_WRONG, CAUSE_BUSY, CAUSE_PHONE, 'Windows\'ta giden (outgoing) Bluetooth COM portu henüz bu siteye izin verilmemiş olabilir: "Bağlan" ile portu bir kez seçin.'],
+    };
+  }
+
+  /** Bu sekmede açık kalmış (readable/writable'ı olan) izinli portları kapatmayı dener. → { total, closed, failed } */
+  async function releaseOpenPorts(serial) {
+    let closed = 0, failed = 0;
+    const ports = await serial.getPorts();
+    for (const p of ports) {
+      if (!p.readable && !p.writable) continue;
+      try { await p.close(); closed++; } catch (_) { failed++; }
+    }
+    return { total: ports.length, closed, failed };
+  }
+
+  /**
+   * Aynı sitenin sekmeleri arası haberleşme (BroadcastChannel). Bağlanan sekme duyurur; yeni sekme açılışta ping atar;
+   * başka sekme bağlıysa onOthers(true) çağrılır; requestClose() bağlı diğer sekmeye onCloseRequest()'i çalıştırtır.
+   * BroadcastChannel yoksa null döner. opts: { name, id, BroadcastChannel, onOthers(bool), onCloseRequest() }.
+   */
+  function createTabCoordinator(opts) {
+    const o = opts || {};
+    const Impl = o.BroadcastChannel || (typeof BroadcastChannel !== 'undefined' ? BroadcastChannel : null);
+    if (!Impl) return null;
+    const id = o.id || Math.random().toString(36).slice(2);
+    let ch;
+    try { ch = new Impl(o.name || 'n76-panel'); } catch (_) { return null; }
+    const others = new Map();
+    let mine = false;
+    const anyOther = () => [...others.values()].some(Boolean);
+    const post = m => { try { ch.postMessage(Object.assign({ from: id }, m)); } catch (_) {} };
+    ch.onmessage = async ev => {
+      const m = ev && ev.data;
+      if (!m || m.from === id) return;
+      if (m.t === 'ping') { if (mine) post({ t: 'state', connected: true }); }
+      else if (m.t === 'state') { others.set(m.from, !!m.connected); if (o.onOthers) o.onOthers(anyOther()); }
+      else if (m.t === 'close' && mine && o.onCloseRequest) { try { await o.onCloseRequest(); } catch (_) {} }
+    };
+    post({ t: 'ping' });
+    return {
+      id,
+      othersConnected: anyOther,
+      setConnected(b) { b = !!b; if (b === mine) return; mine = b; post({ t: 'state', connected: b }); },
+      requestClose() { post({ t: 'close' }); },
+      close() { if (mine) { mine = false; post({ t: 'state', connected: false }); } try { ch.close(); } catch (_) {} },
+    };
   }
 
   /* ---- Web Bluetooth (BLE) taşıyıcısı: telefon/tablet ---- */
@@ -790,6 +951,7 @@
     textWidthPx, validateBootMessage, wrapBootMessage, bootLayout, charWidthPx,
     makeRestoreJson, makeBackupJson, parseBackupFile,
     Radio, createSimulator, defaultBlob, CONNECT_TIMEOUT_MS, explainPortError, openPort, closeSerial,
+    SPP_UUID, PROBE_MS, AUTO_OPEN_MS, describePort, requestSerialPort, openSerialLink, probeRadio, findRadioPort, explainAutoFind, releaseOpenPorts, createTabCoordinator,
     BLE_SERVICE_GAIA, BLE_CHAR_WRITE, BLE_CHAR_WRITE_ALT, BLE_CHAR_NOTIFY, BLE_SERVICE_BENSHI, BLE_CHAR_BENSHI_WRITE, BLE_CHAR_BENSHI_NOTIFY,
     BLE_CHUNK, bleRequestOptions, explainBleError, openBleLink,
   };

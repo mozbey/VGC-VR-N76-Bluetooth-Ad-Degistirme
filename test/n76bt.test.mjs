@@ -747,3 +747,229 @@ test('BLE: sarılmış eşleştirme hatasında ayrıntı özgün GATT hatasını
   assert.match(info.detail, /^NetworkError: GATT Error: Insufficient authentication/);
   await f.link.close();
 });
+
+/* ---- Web Serial: port bilgisi, seçici, açma + sınama, otomatik bulma, sekme koordinasyonu (sahte nesneler) ---- */
+
+/**
+ * Sahte SerialPort. behavior: 'radio' (sahte telsiz yanıt verir), 'silent' (açılır ama yanıt yok),
+ * 'openfail' (open reddedilir), 'hang' (open takılır). Akışlar gerçek ReadableStream/WritableStream'dir; kilitliyken close() reddedilir.
+ */
+function fakePort({ behavior = 'radio', info = {}, name = 'COM?' } = {}) {
+  const sim = N.createSimulator(ORIGINAL, { msg: 'TA2BI_N76' });
+  const p = { name, opens: 0, closes: 0, isOpen: false, readable: null, writable: null, ctl: null, writes: [], getInfo: () => info };
+  sim.radio = { feed(chunk) { if (p.ctl) { try { p.ctl.enqueue(chunk.slice()); } catch (_) {} } } };
+  p.open = async () => {
+    p.opens++;
+    if (behavior === 'openfail') throw Object.assign(new Error("Failed to open serial port."), { name: 'NetworkError' });
+    if (behavior === 'hang') return new Promise(() => {});
+    p.isOpen = true;
+    p.readable = new ReadableStream({ start(c) { p.ctl = c; } });
+    p.writable = new WritableStream({ write(chunk) { p.writes.push(chunk.slice()); if (behavior === 'radio') sim.io.write(chunk); } });
+  };
+  p.close = async () => {
+    if (p.readable && p.readable.locked) throw Object.assign(new Error('Kilitli akış'), { name: 'InvalidStateError' });
+    if (p.writable && p.writable.locked) throw Object.assign(new Error('Kilitli akış'), { name: 'InvalidStateError' });
+    p.closes++; p.isOpen = false; p.readable = null; p.writable = null; p.ctl = null;
+  };
+  return p;
+}
+
+test('port bilgisi: Bluetooth / USB / bilinmeyen', () => {
+  assert.equal(N.describePort(fakePort({ info: { bluetoothServiceClassId: '00001101-0000-1000-8000-00805f9b34fb' } })).kind, 'bluetooth');
+  const usb = N.describePort(fakePort({ info: { usbVendorId: 0x10c4, usbProductId: 0xea60 } }));
+  assert.equal(usb.kind, 'usb');
+  assert.match(usb.text, /VID 0x10C4, PID 0xEA60/);
+  const unk = N.describePort(fakePort({ info: {} }));
+  assert.equal(unk.kind, 'unknown');
+  assert.match(unk.text, /sanal Bluetooth COM/);
+  assert.equal(N.describePort({ getInfo() { throw new Error('x'); } }).kind, 'unknown');
+  assert.equal(N.describePort(null).kind, 'unknown');
+});
+
+test('port seçici: Bluetooth süzgeciyle dener, desteklenmiyorsa süzgeçsize döner, iptali iletir', async () => {
+  const SPP = '00001101-0000-1000-8000-00805f9b34fb';
+  const calls = [];
+  const ok = { requestPort: async o => { calls.push(o); return 'P'; } };
+  assert.equal(await N.requestSerialPort(ok), 'P');
+  assert.deepEqual(calls[0], { filters: [{ bluetoothServiceClassId: SPP }], allowedBluetoothServiceClassIds: [SPP] });
+  const old = { requestPort: async o => { calls.push(o); if (o) throw Object.assign(new TypeError('filter'), { name: 'TypeError' }); return 'PLAIN'; } };
+  assert.equal(await N.requestSerialPort(old), 'PLAIN');
+  assert.equal(calls.at(-1), undefined);
+  const ns = { requestPort: async o => { if (o) throw Object.assign(new Error('x'), { name: 'NotSupportedError' }); return 'PLAIN2'; } };
+  assert.equal(await N.requestSerialPort(ns), 'PLAIN2');
+  const cancel = { requestPort: async () => { throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); } };
+  await assert.rejects(N.requestSerialPort(cancel), e => e.name === 'NotFoundError');
+  calls.length = 0;
+  assert.equal(await N.requestSerialPort(ok, { filtered: false }), 'P');
+  assert.equal(calls[0], undefined);
+});
+
+test('açıldıktan sonra otomatik sınama: GET_DEV_INFO yanıt verir (ürün/firmware)', async () => {
+  const p = fakePort();
+  let radio = null;
+  const link = await N.openSerialLink(p, { onData: u8 => radio.feed(u8) });
+  radio = new N.Radio({ write: u8 => link.write(u8) }, 500);
+  const pr = await N.probeRadio(radio, 400);
+  assert.equal(pr.ok, true);
+  assert.equal(pr.info.product, 259);
+  assert.equal(pr.info.fw, 150);
+  // yalnız GET_DEV_INFO gitti
+  assert.deepEqual(p.writes.map(w => N.toHex(w)), ['ff0100010002000403']);
+  assert.equal(radio.timeoutMs, 500);                                         // sınama süresi geçici
+  await link.close();
+  assert.equal(p.closes, 1);
+  assert.equal(p.isOpen, false);
+});
+
+test('otomatik sınama zaman aşımı: yanıt yok → ok:false, bağlantı bırakılmaz', async () => {
+  const p = fakePort({ behavior: 'silent' });
+  let radio = null;
+  const link = await N.openSerialLink(p, { onData: u8 => radio.feed(u8) });
+  radio = new N.Radio({ write: u8 => link.write(u8) }, 5000);
+  const t0 = Date.now();
+  const pr = await N.probeRadio(radio, 120);
+  assert.equal(pr.ok, false);
+  assert.equal(pr.error.name, 'RadioTimeout');
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(p.isOpen, true);                                               // port açık kaldı
+  assert.equal(p.closes, 0);
+  assert.equal(p.writes.length, 1);
+  const info = N.explainPortError(pr.error, 'open');
+  assert.equal(info.kind, 'no-reply');
+  assert.match(info.title, /telsiz yanıt vermiyor/);
+  assert.match(info.causes.join('\n'), /gelen \(incoming\) COM portunu seçtiniz/);
+  assert.match(info.causes.join('\n'), /başka bir istemciye/);
+  await link.close();
+  assert.equal(p.closes, 1);
+});
+
+test('açma hatası kaynak bırakmaz; kopma bildirilir, kendi kapatmamız bildirilmez', async () => {
+  const bad = fakePort({ behavior: 'openfail' });
+  await assert.rejects(N.openSerialLink(bad, {}), /Failed to open/);
+  const p = fakePort();
+  const whys = [];
+  const link = await N.openSerialLink(p, { onClose: w => whys.push(w) });
+  p.ctl.close();                                                              // cihaz tarafı akışı bitirdi
+  await sleep(20);
+  assert.deepEqual(whys, ['Seri port kapandı.']);
+  await link.close();
+  assert.deepEqual(whys, ['Seri port kapandı.']);
+  const q = fakePort(); const w2 = [];
+  const l2 = await N.openSerialLink(q, { onClose: w => w2.push(w) });
+  await l2.close(); await sleep(20);
+  assert.deepEqual(w2, []);
+  assert.equal(q.closes, 1);
+});
+
+test('Otomatik bul: sırayla dener, yanıt vermeyeni ve açılamayanı kapatır, ilk yanıt verende durur', async () => {
+  const silent = fakePort({ behavior: 'silent', name: 'COM5' });
+  const failing = fakePort({ behavior: 'openfail', name: 'COM9' });
+  const good = fakePort({ name: 'COM6' });
+  const later = fakePort({ name: 'COM7' });
+  const seen = [];
+  const r = await N.findRadioPort([silent, failing, good, later], { probeMs: 150, openTimeoutMs: 500, onAttempt: (p, i, n) => seen.push([p.name, i, n]) });
+  assert.equal(r.found, true);
+  assert.equal(r.port, good);
+  assert.equal(r.info.fw, 150);
+  assert.deepEqual(seen, [['COM5', 0, 4], ['COM9', 1, 4], ['COM6', 2, 4]]);
+  assert.deepEqual(r.tried.map(t => [t.port.name, t.reason]), [['COM5', 'no-reply'], ['COM9', 'open-failed']]);
+  assert.equal(silent.closes, 1); assert.equal(silent.isOpen, false);       // yanıt vermeyen kapatıldı
+  assert.equal(failing.closes, 0);
+  assert.equal(good.isOpen, true);                                           // bulunan açık kalır
+  assert.equal(later.opens, 0);                                              // sonrakiler denenmedi
+  assert.ok(good.writes.every(w => N.toHex(w) === 'ff0100010002000403'));    // yalnız GET_DEV_INFO
+  await r.link.close();
+  assert.equal(good.closes, 1);
+});
+
+test('Otomatik bul: son çalışan port önce denenir; hiçbiri yanıt vermezse hepsi kapatılır ve açıklama üretilir', async () => {
+  const a = fakePort({ behavior: 'silent', name: 'A' });
+  const b = fakePort({ name: 'B' });
+  const order = [];
+  const r = await N.findRadioPort([a, b], { preferred: b, probeMs: 150, onAttempt: p => order.push(p.name) });
+  assert.deepEqual(order, ['B']);
+  assert.equal(r.port, b);
+  assert.equal(a.opens, 0);
+  await r.link.close();
+
+  const x = fakePort({ behavior: 'silent', name: 'X', info: { bluetoothServiceClassId: 'spp' } });
+  const y = fakePort({ behavior: 'openfail', name: 'Y' });
+  const none = await N.findRadioPort([x, y], { probeMs: 100 });
+  assert.equal(none.found, false);
+  assert.equal(x.isOpen, false);
+  const ex = N.explainAutoFind(none.tried);
+  assert.equal(ex.kind, 'autofail');
+  assert.match(ex.detail, /1\. Bluetooth seri .*: açıldı ama telsiz yanıt vermedi/);
+  assert.match(ex.detail, /2\. seri port .*: açılamadı \(Failed to open serial port\.\)/);
+  assert.equal((await N.findRadioPort([], {})).found, false);
+});
+
+test('Otomatik bul: tercih edilen port listede yoksa sıra bozulmaz', async () => {
+  const a = fakePort({ name: 'A' }), ghost = fakePort({ name: 'G' });
+  const r = await N.findRadioPort([a], { preferred: ghost, probeMs: 150 });
+  assert.equal(r.port, a);
+  assert.equal(ghost.opens, 0);
+  await r.link.close();
+});
+
+test('bağlantıyı yenile: yalnız açık kalmış portlar kapatılır, kilitli olanlar failed sayılır', async () => {
+  const open = fakePort(); await open.open();
+  const closed = fakePort();
+  const locked = fakePort(); await locked.open(); locked.readable.getReader();   // kilitli akış (sızıntı gibi)
+  const serial = { getPorts: async () => [open, closed, locked] };
+  const r = await N.releaseOpenPorts(serial);
+  assert.deepEqual(r, { total: 3, closed: 1, failed: 1 });
+  assert.equal(open.closes, 1);
+  assert.equal(closed.closes, 0);
+  assert.equal(locked.closes, 0);
+  assert.deepEqual(await N.releaseOpenPorts({ getPorts: async () => [] }), { total: 0, closed: 0, failed: 0 });
+});
+
+test('iki sekme: biri bağlıyken diğeri uyarı alır, "kapat" isteği bağlantıyı kapatır', async () => {
+  const events = { b: [], closeReq: 0 };
+  const A = N.createTabCoordinator({ id: 'A', name: 'n76-test-1', onCloseRequest: async () => { events.closeReq++; A.setConnected(false); } });
+  A.setConnected(true);
+  await sleep(30);
+  // B sonradan açılır, ping atar; A bağlı olduğunu duyurur
+  const B = N.createTabCoordinator({ id: 'B', name: 'n76-test-1', onOthers: v => events.b.push(v) });
+  await sleep(50);
+  assert.deepEqual(events.b, [true]);
+  assert.equal(B.othersConnected(), true);
+  assert.equal(A.othersConnected(), false);
+  // bağlı olmayan B kapat isteği gönderir → A kapatır, B uyarısı kalkar
+  B.requestClose();
+  await sleep(50);
+  assert.equal(events.closeReq, 1);
+  assert.deepEqual(events.b, [true, false]);
+  assert.equal(B.othersConnected(), false);
+  // bağlı olmayan sekme kapat isteğini yok sayar
+  A.requestClose(); await sleep(30);
+  assert.equal(events.closeReq, 1);
+  // B bağlanınca A uyarı alır; B sekmesi kapanınca uyarı kalkar
+  const seenA = [];
+  const A2 = N.createTabCoordinator({ id: 'A2', name: 'n76-test-1', onOthers: v => seenA.push(v) });
+  B.setConnected(true); await sleep(30);
+  assert.equal(A2.othersConnected(), true);
+  B.close(); await sleep(30);
+  assert.equal(A2.othersConnected(), false);
+  assert.deepEqual(seenA.slice(-2), [true, false]);
+  A.close(); A2.close();
+});
+
+test('sekme koordinasyonu: BroadcastChannel yoksa null, ve farklı kanal adındaki sekmeler birbirini görmez', async () => {
+  const broken = N.createTabCoordinator({ BroadcastChannel: function () { throw new Error('yok'); } });
+  assert.equal(broken, null);
+  const seen = [];
+  const A = N.createTabCoordinator({ id: 'a', name: 'kanal-1' });
+  const B = N.createTabCoordinator({ id: 'b', name: 'kanal-2', onOthers: v => seen.push(v) });
+  A.setConnected(true); await sleep(30);
+  assert.deepEqual(seen, []);
+  A.close(); B.close();
+});
+
+test('"başka programda açık" açıklaması Chrome sekmesini ve pencereyi açıkça söyler', () => {
+  const i = N.explainPortError(Object.assign(new Error('Failed to open serial port.'), { name: 'NetworkError' }), 'open');
+  assert.match(i.causes[0], /Chrome'un başka bir sekmesinde\/penceresinde açık olabilir/);
+  assert.match(i.causes[0], /Chrome'u tamamen kapatıp açın/);
+  assert.match(i.causes[0], /Bağlantıyı yenile/);
+});

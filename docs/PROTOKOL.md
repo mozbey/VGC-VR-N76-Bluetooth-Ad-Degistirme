@@ -165,6 +165,7 @@ Yazma öncesi zorunlu yedek (`vr-n76-geri-alma-1`) yalnız `get_did_payload`, `g
 | Açılış ekranı düzeni: çok satır, orantılı genişlik, 155 px taşma, 18 px aralık | telsiz yazılımının kod analizi; **5 satırlık mesaj gerçek VR-N76'da düzgün göründü** (kullanıcı testi); tek tek piksel ölçümü ve ortalama ayrıca ölçülmedi |
 | Çok satırlı mesajın web sayfasından yazılması | gerçek VR-N76'da çalıştı (kullanıcı testi: 5 satır yazıldı ve görüntülendi); geri okuma/geri alma ve ekran önizlemesinin doğruluğu gerçek telsizde ayrıca denenmedi, simülatör ve birim testleriyle doğrulandı |
 | BLE taşıyıcısı (telefon): GATT, servis bulma, parçalı bildirim, yazma, eşleştirme hatası, kopma | HTCommander web profili ve resmî uygulama analizi; yalnız sahte `navigator.bluetooth` nesneleri, simülatör ve birim testleri. **Gerçek telsizde bu depodan BLE komutu henüz denenmedi.** Önceki PC taramasında eşleştirme olmadığı için BLE yazma ATT hata 5 verdi |
+| COM portu: açılış sonrası `GET_DEV_INFO` sınaması (8 sn), "Otomatik bul", son çalışan port, port türü gösterimi, `BroadcastChannel('n76-panel')` ile sekme uyarısı/kapatma, "Bağlantıyı yenile" | yalnız sahte `navigator.serial` nesneleri (gerçek akışlarla), simülatör ve birim testleri. Gerçek Chrome'da Bluetooth service class süzgeci (`bluetoothServiceClassId`) ve `BroadcastChannel` davranışı, gerçek COM portlarında yanıtsızlık sınaması denenmedi |
 
 ## Davranış ve sınırlar
 

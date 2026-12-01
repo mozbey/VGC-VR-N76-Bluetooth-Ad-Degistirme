@@ -151,6 +151,18 @@ details.more summary { cursor: pointer; color: var(--brand-text); font-weight: 6
 .banner { border-left: 4px solid var(--ok); padding: 10px 14px; margin-top: 12px; background: var(--ok-bg); border-radius: 8px; color: var(--ink); }
 .banner.warn { border-color: var(--warn); background: var(--warn-bg); }
 .banner:empty { display: none; }
+.strip { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border-left: 4px solid var(--line); }
+.strip .dot { width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: var(--muted); flex: none; }
+.strip-text { min-width: 0; }
+.strip-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.strip-sub:empty { display: none; }
+.strip[data-state=ok] { border-color: var(--ok); background: var(--ok-bg); } .strip[data-state=ok] .dot { background: var(--ok); }
+.strip[data-state=warn] { border-color: var(--warn); background: var(--warn-bg); } .strip[data-state=warn] .dot { background: var(--warn); }
+.strip[data-state=bad] { border-color: var(--bad); background: var(--bad-bg); } .strip[data-state=bad] .dot { background: var(--bad); }
+.strip[data-state=busy] { border-color: var(--brand); } .strip[data-state=busy] .dot { background: var(--brand); animation: pulse 1s infinite; }
+@media (prefers-reduced-motion: reduce) { .strip[data-state=busy] .dot { animation: none; } }
+.warn-top { border: 2px solid var(--warn); background: var(--warn-bg); }
+.warn-top h2 { margin: 0; font-size: 17px; color: var(--warn); display: flex; gap: 8px; align-items: center; }
 .steps-list { margin: 6px 0 0; padding-left: 20px; } .steps-list li { margin: 6px 0; }
 #connHelp .detail { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin: 4px 0 0; overflow-wrap: anywhere; }
 #connHelp .row { margin-top: 10px; }
@@ -211,6 +223,11 @@ footer .ic { color: var(--brand); }
 </header>
 
 <main>
+  <section class="card warn-top" id="otherTab" role="alert" hidden>
+    <h2><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg> Bu panelin başka bir sekmesi telsize bağlı</h2>
+    <p class="note" style="margin:6px 0 10px">Telsiz tek bağlantı kabul eder; bu yüzden bu sekmede bağlanamayabilir veya telsiz yanıt vermeyebilir. Diğer sekmedeki bağlantıyı buradan kapatabilirsiniz (o sekme bağlantısını temiz kapatır), sonra "Bağlan"ı yeniden deneyin.</p>
+    <button class="btn" id="closeOtherTopBtn">Diğer sekmedeki bağlantıyı kapat</button>
+  </section>
   <section class="card risk" role="alert">
     <h2><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg> Dikkat: kendi riskinizle kullanın</h2>
     <ul>
@@ -256,8 +273,13 @@ footer .ic { color: var(--brand); }
     <p class="note" id="connNote"></p>
     <div class="row">
       <button class="btn primary" id="connectBtn"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg> Bağlan</button>
+      <button class="btn" id="autoBtn" hidden>Otomatik bul</button>
+      <button class="btn" id="allPortsBtn" hidden>Tüm portları göster…</button>
       <button class="btn" id="disconnectBtn" disabled>Bağlantıyı kes</button>
-      <span class="status" id="status" role="status">Bağlı değil</span>
+    </div>
+    <div class="strip" id="strip" data-state="">
+      <span class="dot" aria-hidden="true"></span>
+      <div class="strip-text"><div class="status" id="status" role="status">Bağlı değil</div><div class="strip-sub" id="portInfo"></div></div>
     </div>
     <div id="connHelp" class="banner warn" role="alert" hidden>
       <b id="connHelpTitle"></b>
@@ -265,7 +287,11 @@ footer .ic { color: var(--brand); }
       <ul class="steps-list" id="connHelpList"></ul>
       <div class="row">
         <button class="btn" id="retrySameBtn">Aynı portla tekrar dene</button>
+        <button class="btn" id="reprobeBtn" hidden>Aynı portu yeniden sına</button>
         <button class="btn" id="repickBtn">Başka port seç…</button>
+        <button class="btn" id="refreshConnBtn" hidden>Bağlantıyı yenile</button>
+        <button class="btn" id="closeOtherBtn" hidden>Diğer sekmedeki bağlantıyı kapat</button>
+        <button class="btn" id="reloadBtn" hidden>Sayfayı yeniden yükle</button>
       </div>
     </div>
   </section>
@@ -426,7 +452,7 @@ footer .ic { color: var(--brand); }
 'use strict';
 const $ = id => document.getElementById(id);
 const N = window.N76BT;
-let port = null, reader = null, writer = null, radio = null, sim = null;
+let radio = null, sim = null, serialLink = null, lastGoodPort = null, probeState = null, coord = null;
 let busy = false, backupSaved = false, foreign = false;
 let didOrig = null, didCur = null, msgOrig = null, msgCur = null, restoreTarget = null;
 const written = { name: false, msg: false };
@@ -435,7 +461,10 @@ function log(s) { $('log').textContent += new Date().toLocaleTimeString('tr-TR')
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const mode = () => document.querySelector('input[name=mode]:checked').value;
 const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); };
-function setStatus(el, text, cls) { el.textContent = text; el.className = 'status ' + (cls || ''); }
+function setStatus(el, text, cls) {
+  el.textContent = text; el.className = 'status ' + (cls || '');
+  if (el.id === 'status') $('strip').dataset.state = cls || '';
+}
 function setChip(el, text, kind) { el.hidden = !text; el.textContent = text || ''; el.className = 'chip' + (kind ? ' ' + kind : ''); }
 const hex = (n, w) => '0x' + n.toString(16).toUpperCase().padStart(w, '0');
 const msgRestorable = () => !!msgOrig && msgOrig.ascii && N.validateMsg(msgOrig.text) === null;
@@ -456,7 +485,11 @@ function refresh() {
   $('fullBtn').disabled = !on || busy;
   document.querySelectorAll('input[name=mode]').forEach(r => r.disabled = on || busy || (r.value === 'serial' && !hasSerial) || (r.value === 'ble' && !hasBle));
   $('chipSim').hidden = !(on && sim);
-  setChip($('chipConn'), on ? 'Bağlı' : 'Bağlı değil', on ? 'ok' : '');
+  setChip($('chipConn'), on ? (probeState === 'noreply' ? 'Yanıt yok' : 'Bağlı') : 'Bağlı değil', on ? (probeState === 'noreply' ? 'warn' : 'ok') : '');
+  const serialMode = mode() === 'serial';
+  $('autoBtn').hidden = $('allPortsBtn').hidden = !(hasSerial && serialMode);
+  $('autoBtn').disabled = $('allPortsBtn').disabled = on || busy;
+  if (coord) coord.setConnected(on && !sim);
   $('backupNote').hidden = !(on && didOrig && !backupSaved);
 
   const nameLock = lockReason(false), msgLock = lockReason(true);
@@ -553,6 +586,18 @@ function resetInfo() {
 let lastTarget = null;       // { kind: 'serial', port } | { kind: 'ble', device }
 let bleLink = null, activeKind = null;
 const KIND_LABELS = { serial: ['Aynı portla tekrar dene', 'Başka port seç…'], ble: ['Aynı cihazla tekrar dene', 'Başka cihaz seç…'] };
+/** Hata kutusunda gösterilecek düğmeler: taşıyıcı → hata türü → düğme kimlikleri. */
+const HELP_BUTTONS = {
+  serial: {
+    default: ['retrySameBtn', 'repickBtn', 'refreshConnBtn', 'closeOtherBtn'],
+    'no-reply': ['reprobeBtn', 'repickBtn', 'refreshConnBtn', 'closeOtherBtn'],
+    lost: ['retrySameBtn', 'repickBtn', 'refreshConnBtn'],
+    autofail: ['repickBtn', 'refreshConnBtn', 'closeOtherBtn'],
+    'no-ports': [], refreshed: ['reloadBtn', 'repickBtn'], 'not-found': ['repickBtn'], security: ['repickBtn'],
+  },
+  ble: { default: ['retrySameBtn', 'repickBtn'] },
+};
+const HELP_ALL = ['retrySameBtn', 'reprobeBtn', 'repickBtn', 'refreshConnBtn', 'closeOtherBtn', 'reloadBtn'];
 
 function hideConnHelp() { $('connHelp').hidden = true; }
 function showConnHelp(info, kind) {
@@ -562,42 +607,77 @@ function showConnHelp(info, kind) {
   const ul = $('connHelpList'); ul.innerHTML = '';
   for (const c of info.causes) { const li = document.createElement('li'); li.textContent = c; ul.appendChild(li); }
   $('retrySameBtn').textContent = KIND_LABELS[kind][0]; $('repickBtn').textContent = KIND_LABELS[kind][1];
-  $('retrySameBtn').hidden = !(lastTarget && lastTarget.kind === kind);
+  const table = HELP_BUTTONS[kind] || HELP_BUTTONS.serial;
+  const show = table[info.kind] || table.default;
+  for (const id of HELP_ALL) $(id).hidden = !show.includes(id);
+  if (!(lastTarget && lastTarget.kind === kind)) $('retrySameBtn').hidden = true;
   $('connHelp').hidden = false;
 }
-/** Eşleştirme hatası bağlıyken de (okuma/yazma sırasında) açıklamalı gösterilir. */
-function surfaceBle(e) { if (e && e.bleKind === 'pairing') showConnHelp(N.explainBleError(e, 'write'), 'ble'); }
+/** Bağlıyken oluşan hatalar: BLE eşleştirme, seri portta telsiz yanıtsızlığı (zaman aşımı) → açıklamalı gösterilir. */
+function surfaceBle(e) {
+  if (e && e.bleKind === 'pairing') showConnHelp(N.explainBleError(e, 'write'), 'ble');
+  else if (e && e.name === 'RadioTimeout' && activeKind === 'serial') showConnHelp(N.explainPortError(e, 'open'), 'serial');
+}
 
-/** reuse: son hedefi ({kind, port|device}) yeniden aç; forceKind: seçili moddan bağımsız taşıyıcı (ör. "Başka ... seç"). */
-async function connect(reuse, forceKind) {
+function showPortInfo(p) { $('portInfo').textContent = 'Seçilen port: ' + N.describePort(p).text; }
+const okText = info => 'Telsiz yanıt verdi ✓ (ürün ' + info.product + ', firmware ' + info.fw + ')';
+
+/** Açıktaki seri bağlantıyı benimser: kopmayı izler, en son çalışan portu hatırlar. */
+function adoptSerial(link, myRadio, p) {
+  serialLink = link; radio = myRadio; activeKind = 'serial';
+  lastTarget = { kind: 'serial', port: p };
+  showPortInfo(p);
+  link.onClose = why => { if (radio === myRadio) lost(why); };
+}
+
+/** Salt okunur GET_DEV_INFO ile telsizin yanıt verip vermediğini sınar (yalnız bu komut; yazma yok). */
+async function probeNow(myRadio) {
+  probeState = 'probing'; refresh();
+  setStatus($('status'), 'Port açık, telsiz sınanıyor…', 'busy');
+  log('Telsiz sınanıyor (GET_DEV_INFO, en çok ' + Math.round(N.PROBE_MS / 1000) + ' sn)…');
+  const pr = await N.probeRadio(myRadio, N.PROBE_MS);
+  if (radio !== myRadio) return pr;       // sınama sürerken bağlantı kapandı
+  if (pr.ok) {
+    probeState = 'ok'; lastGoodPort = lastTarget.port; showInfo(pr.info);
+    setStatus($('status'), okText(pr.info), 'ok'); log(okText(pr.info));
+    hideConnHelp();
+  } else {
+    probeState = 'noreply';
+    setStatus($('status'), 'Telsiz yanıt vermiyor ⚠', 'warn'); log('Telsiz yanıt vermedi: ' + pr.error.message);
+    showConnHelp(N.explainPortError(pr.error, 'open'), 'serial');
+  }
+  refresh();
+  return pr;
+}
+
+/** opts: { pick: son çalışan portu atlayıp seçiciyi aç, all: süzgeçsiz tüm portlar }. reuse: son hedefi yeniden aç. */
+async function connect(reuse, forceKind, opts) {
+  opts = opts || {};
   const kind = forceKind || (reuse && reuse.kind) || mode();
   activeKind = kind;
-  busy = true; hideConnHelp(); refresh(); setStatus($('status'), 'Bağlanıyor…');
-  let phase = 'open';
+  busy = true; hideConnHelp(); refresh(); setStatus($('status'), 'Bağlanıyor…', 'busy');
+  let phase = 'open', usedLast = false;
   try {
     const limit = Math.round(N.CONNECT_TIMEOUT_MS / 1000);
-    const tick = s => setStatus($('status'), 'Bluetooth bağlantısı kuruluyor… ' + s + ' sn (en çok ' + limit + ' sn sürebilir, bu normal olabilir)');
+    const tick = s => setStatus($('status'), 'Bluetooth bağlantısı kuruluyor… ' + s + ' sn (en çok ' + limit + ' sn sürebilir, bu normal olabilir)', 'busy');
     if (kind === 'sim') {
       sim = N.createSimulator(N.defaultBlob('VR-N76'));
       radio = new N.Radio(sim.io); sim.radio = radio;
       log('Simülatör başlatıldı (gerçek telsize hiçbir şey gönderilmiyor).');
     } else if (kind === 'serial') {
-      if (reuse) port = reuse.port;
-      else { phase = 'pick'; port = await navigator.serial.requestPort(); phase = 'open'; }
-      lastTarget = { kind: 'serial', port };
-      tick(0);
-      log('Port açılıyor (Bluetooth bağlantısı kurulur, en çok ' + limit + ' sn beklenir)…');
-      await N.openPort(port, { baudRate: 115200 }, N.CONNECT_TIMEOUT_MS, tick);
-      writer = port.writable.getWriter();
-      const myRadio = radio = new N.Radio({ write: u8 => writer.write(u8) });
-      const rd = reader = port.readable.getReader();
-      (async () => {
-        let why = null;
-        try { for (;;) { const { value, done } = await rd.read(); if (done) { why = 'Seri port kapandı.'; break; } if (value) myRadio.feed(value); } }
-        catch (e) { why = 'Okuma durdu: ' + e.message; }
-        if (radio === myRadio && why) lost(why);
-      })();
+      let p, openMs = N.CONNECT_TIMEOUT_MS;
+      if (reuse) p = reuse.port;
+      else if (lastGoodPort && !opts.pick) { p = lastGoodPort; usedLast = true; openMs = N.AUTO_OPEN_MS; log('Bu oturumdaki son çalışan port önce deneniyor…'); }
+      else { phase = 'pick'; p = await N.requestSerialPort(navigator.serial, { filtered: !opts.all }); phase = 'open'; }
+      lastTarget = { kind: 'serial', port: p };
+      showPortInfo(p); tick(0);
+      log('Port açılıyor (' + N.describePort(p).text + '; en çok ' + Math.round(openMs / 1000) + ' sn beklenir)…');
+      let link = null;
+      const myRadio = new N.Radio({ write: u8 => link.write(u8) }, 8000);
+      link = await N.openSerialLink(p, { timeoutMs: openMs, onTick: tick, onData: u8 => myRadio.feed(u8) });
+      adoptSerial(link, myRadio, p);
       log('Port açık.');
+      await probeNow(myRadio);
     } else {
       let device;
       if (reuse) device = reuse.device;
@@ -615,13 +695,64 @@ async function connect(reuse, forceKind) {
       bleLink = link; radio = myRadio;
       log('BLE bağlandı (' + link.profile + ' servisi; yazma: ' + (link.writeMode === 'response' ? 'yanıtlı' : '20 baytlık parçalarla') + ').');
     }
-    setStatus($('status'), 'Bağlı' + (kind === 'ble' && lastTarget.device.name ? ' (' + lastTarget.device.name + ')' : ''), 'ok');
+    if (kind !== 'serial') setStatus($('status'), 'Bağlı' + (kind === 'ble' && lastTarget.device.name ? ' (' + lastTarget.device.name + ')' : ''), 'ok');
   } catch (e) {
     const info = kind === 'ble' ? N.explainBleError(e, phase) : N.explainPortError(e, phase);
+    if (usedLast) lastGoodPort = null;       // son çalışan port artık açılmıyor: unut
     await teardown();
+    if (kind === 'serial' && lastTarget && lastTarget.kind === 'serial' && info.kind !== 'cancel') showPortInfo(lastTarget.port);
     if (info.kind === 'cancel') { log(info.title); setStatus($('status'), info.title); }
     else { log('Bağlanamadı: ' + info.detail); setStatus($('status'), 'Bağlanamadı', 'bad'); showConnHelp(info, kind); }
   } finally { busy = false; refresh(); }
+}
+
+/** "Otomatik bul": bu siteye izin verilmiş portları sırayla açıp GET_DEV_INFO ile sınar; ilk yanıt verenle bağlanır. */
+async function autoFind() {
+  activeKind = 'serial';
+  busy = true; hideConnHelp(); refresh();
+  try {
+    const ports = await navigator.serial.getPorts();
+    if (!ports.length) {
+      setStatus($('status'), 'İzinli port yok', 'warn'); log('Otomatik bul: bu siteye izin verilmiş port yok.');
+      showConnHelp({ kind: 'no-ports', title: 'Bu site için daha önce izin verilmiş port yok.', detail: 'navigator.serial.getPorts() boş döndü',
+        causes: ['"Bağlan"a basıp listeden Bluetooth COM portunu bir kez seçin (telsiz için giden/outgoing olan). Seçilen port bu siteye hatırlanır; sonra "Otomatik bul" onu kendiliğinden dener.', 'Tarayıcıda site izinleri temizlendiyse portu yeniden seçmeniz gerekir.'] }, 'serial');
+      return;
+    }
+    log('Otomatik bul: ' + ports.length + ' izinli port sınanacak.');
+    const res = await N.findRadioPort(ports, {
+      preferred: lastGoodPort,
+      onAttempt: (p, i, n) => { const t = 'Otomatik bul: port ' + (i + 1) + '/' + n + ' sınanıyor (' + N.describePort(p).text + ')…'; setStatus($('status'), t, 'busy'); log(t); },
+    });
+    if (res.found) {
+      adoptSerial(res.link, res.radio, res.port);
+      probeState = 'ok'; lastGoodPort = res.port; showInfo(res.info);
+      setStatus($('status'), okText(res.info), 'ok'); log('Otomatik bul: ' + okText(res.info));
+    } else {
+      const info = N.explainAutoFind(res.tried);
+      setStatus($('status'), 'Telsiz yanıt vermiyor ⚠', 'warn'); log('Otomatik bul: ' + info.detail);
+      showConnHelp(info, 'serial');
+    }
+  } catch (e) {
+    const info = N.explainPortError(e, 'open');
+    log('Otomatik bul hatası: ' + info.detail); setStatus($('status'), 'Bağlanamadı', 'bad'); showConnHelp(info, 'serial');
+  } finally { busy = false; refresh(); }
+}
+
+/** "Bağlantıyı yenile": bu sekmenin bağlantısını kapatır, açık kalmış izinli portları bırakır, arayüzü sıfırlar. */
+async function refreshConnection() {
+  busy = true; hideConnHelp(); refresh(); setStatus($('status'), 'Bağlantı yenileniyor…', 'busy');
+  let r = { closed: 0, failed: 0 };
+  try {
+    await teardown();
+    if (hasSerial) r = await N.releaseOpenPorts(navigator.serial);
+  } catch (e) { log('Yenileme hatası: ' + e.message); }
+  log('Bağlantı yenilendi: ' + r.closed + ' açık port kapatıldı' + (r.failed ? ', ' + r.failed + ' port kapatılamadı' : '') + '.');
+  if (r.failed) {
+    setStatus($('status'), 'Yenilendi, ama ' + r.failed + ' port kapatılamadı', 'warn');
+    showConnHelp({ kind: 'refreshed', title: 'Bazı portlar kapatılamadı.', detail: r.failed + ' port kilitli akışla açık kalmış',
+      causes: ['Port bu sayfanın başka bir sekmesinde veya kilitli bir akışla açık kalmış olabilir. Diğer sekmeleri kapatın ya da sayfayı yeniden yükleyin; olmazsa Chrome\'u tamamen kapatıp açın.'] }, 'serial');
+  } else setStatus($('status'), 'Bağlantı yenilendi (' + r.closed + ' açık port kapatıldı). "Bağlan" ile yeniden deneyin.', 'ok');
+  busy = false; refresh();
 }
 
 /** Bağlantı çalışırken koptu (telsiz kapandı, port kayboldu, okuma durdu): arayüzü sıfırla ve bildir. */
@@ -634,12 +765,17 @@ async function lost(why) {
   refresh();
 }
 
+async function disconnectNow() {
+  busy = true; hideConnHelp(); refresh(); await teardown(); busy = false;
+  setStatus($('status'), 'Bağlı değil'); log('Bağlantı kesildi.'); refresh();
+}
+
 async function teardown() {
   radio = null; sim = null; didOrig = didCur = msgOrig = msgCur = null; backupSaved = false; foreign = false;
   written.name = written.msg = false;
-  await N.closeSerial({ reader, writer, port });
+  if (serialLink) { const l = serialLink; serialLink = null; await l.close(); }
   if (bleLink) { const l = bleLink; bleLink = null; await l.close(); }
-  reader = writer = port = null;
+  probeState = null; $('portInfo').textContent = '';
   resetInfo();
   for (const id of ['backupDl', 'fullDl']) $(id).innerHTML = '';
   for (const id of ['result', 'msgResult', 'restoreResult']) $(id).innerHTML = '';
@@ -659,7 +795,7 @@ async function readNow() {
       const info = await radio.getDevInfo();
       showInfo(info);
       log('Telsiz bilgisi: ürün=' + info.product + ', donanım=' + info.hw + ', yazılım=' + info.fw);
-    } catch (e) { failed = true; stop = !!(e && e.bleKind === 'pairing'); log('Telsiz bilgisi okunamadı: ' + e.message); surfaceBle(e); }
+    } catch (e) { failed = true; stop = !!(e && (e.bleKind === 'pairing' || e.name === 'RadioTimeout')); log('Telsiz bilgisi okunamadı: ' + e.message); surfaceBle(e); }
     if (!stop) try {
       didCur = await radio.getDid();
       const d = N.parseDid(didCur);
@@ -670,7 +806,7 @@ async function readNow() {
         $('foreignRow').hidden = !foreign;
         if (foreign) log('Uyarı: kimlik alanı incelenen VR-N76\'dan farklı.');
       }
-    } catch (e) { failed = true; stop = !!(e && e.bleKind === 'pairing'); log('Bluetooth adı okunamadı: ' + e.message); surfaceBle(e); }
+    } catch (e) { failed = true; stop = !!(e && (e.bleKind === 'pairing' || e.name === 'RadioTimeout')); log('Bluetooth adı okunamadı: ' + e.message); surfaceBle(e); }
     if (!stop) try {
       msgCur = await radio.getMsg();
       log('Açılış mesajı: "' + msgCur.text + '"' + (msgCur.ascii ? '' : ' (ASCII dışı bayt içeriyor)'));
@@ -767,9 +903,20 @@ async function writeMsg(text, label, status, chip, result, hint) {
 }
 
 $('connectBtn').onclick = () => connect();
-$('disconnectBtn').onclick = async () => { busy = true; hideConnHelp(); refresh(); await teardown(); busy = false; setStatus($('status'), 'Bağlı değil'); log('Bağlantı kesildi.'); refresh(); };
+$('autoBtn').onclick = autoFind;
+$('allPortsBtn').onclick = () => connect(null, 'serial', { pick: true, all: true });
+$('disconnectBtn').onclick = disconnectNow;
 $('retrySameBtn').onclick = async () => { if (!lastTarget) return; const t = lastTarget; busy = true; refresh(); await teardown(); busy = false; connect(t); };
-$('repickBtn').onclick = async () => { const k = (lastTarget && lastTarget.kind) || activeKind || mode(); busy = true; refresh(); await teardown(); busy = false; connect(null, k); };
+$('repickBtn').onclick = async () => { const k = (lastTarget && lastTarget.kind) || activeKind || mode(); busy = true; refresh(); await teardown(); busy = false; connect(null, k, { pick: true }); };
+$('reprobeBtn').onclick = async () => { if (!radio) return; busy = true; hideConnHelp(); refresh(); try { await probeNow(radio); } finally { busy = false; refresh(); } };
+$('refreshConnBtn').onclick = refreshConnection;
+const askCloseOther = () => {
+  if (!coord) { setStatus($('status'), 'Bu tarayıcı sekmeler arası haberleşmeyi desteklemiyor: diğer sekmeleri elle kapatın', 'warn'); return; }
+  coord.requestClose(); log('Diğer sekmeye bağlantıyı kapatma isteği gönderildi.');
+  setStatus($('status'), 'Diğer sekmeye "bağlantıyı kapat" isteği gönderildi; kapanınca "Bağlan"ı yeniden deneyin', 'busy');
+};
+$('closeOtherBtn').onclick = askCloseOther; $('closeOtherTopBtn').onclick = askCloseOther;
+$('reloadBtn').onclick = () => location.reload();
 $('readBtn').onclick = readNow;
 $('fullBtn').onclick = fullBackup;
 for (const id of ['newName', 'newMsg']) $(id).oninput = validate;
@@ -807,7 +954,7 @@ const touchPrimary = !!(window.matchMedia && matchMedia('(pointer: coarse)').mat
 /** Telefonda (dokunmatik) BLE, masaüstünde COM; hiçbiri yoksa simülatör. */
 function pickDefaultMode(serial, ble, touch) { if (touch && ble) return 'ble'; if (serial) return 'serial'; if (ble) return 'ble'; return 'sim'; }
 const CONN_NOTES = {
-  serial: 'Bağlan\'a basınca listeden telsize ait COM portunu seçin (Windows\'ta iki Bluetooth COM portu olur; telsize yalnız <b>giden</b> olan bağlanır). Port açılırken Bluetooth bağlantısı kurulur; birkaç saniye, bazen yarım dakikaya kadar sürebilir ve bu normaldir.',
+  serial: 'Listede <b>Bluetooth bağlantısı üzerinden Standart Seri (COMn)</b> satırları görünür; telsiz için <b>giden (outgoing)</b> olan çalışır, çalışmazsa diğerini seçin (Windows: Aygıt Yöneticisi → Bağlantı Noktaları (COM ve LPT)). Gelen porta açma başarılı olur ama telsiz yanıt vermez. Bağlanınca sayfa telsize salt okunur GET_DEV_INFO ile yanıt sorar (en çok 8 sn). Port açılırken Bluetooth bağlantısı kurulur; birkaç saniye, bazen yarım dakikaya kadar sürebilir ve bu normaldir. <b>Otomatik bul</b> bu siteye daha önce izin verilmiş portları sırayla sınar.',
   ble: 'Bağlan\'a basınca listeden telsizi seçin (adı değiştirilmiş olabilir; tüm Bluetooth cihazları listelenir). <b>VERO HT</b> uygulamasını kapatın. İlk komutta Android bir <b>eşleştirme penceresi</b> açabilir; onaylayın. Bağlantı birkaç saniye, bazen yarım dakikaya kadar sürebilir ve bu normaldir.',
   sim: 'Simülatör telsize hiçbir şey göndermez; tüm akışı güvenle deneyebilirsiniz.',
 };
@@ -818,11 +965,28 @@ $('noSerial').textContent = !hasSerial
 $('noSerial').hidden = hasSerial && !touchPrimary;
 $('noBle').hidden = hasBle;
 document.querySelector('input[name=mode][value=' + pickDefaultMode(hasSerial, hasBle, touchPrimary) + ']').checked = true;
-document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', updateModeNote));
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => { updateModeNote(); refresh(); }));
 updateModeNote();
 if (hasSerial) navigator.serial.addEventListener('disconnect', ev => {
-  if (port && (ev.target === port || ev.port === port)) lost('Telsizin seri portu kayboldu (Bluetooth bağlantısı koptu veya telsiz kapandı).');
+  const p = serialLink && serialLink.port;
+  if (p && (ev.target === p || ev.port === p)) lost('Telsizin seri portu kayboldu (Bluetooth bağlantısı koptu veya telsiz kapandı).');
 });
+let othersWas = false;
+coord = N.createTabCoordinator({
+  onOthers: v => {
+    $('otherTab').hidden = !v;
+    if (v && !othersWas) log('Uyarı: bu panelin başka bir sekmesi telsize bağlı.');
+    if (!v && othersWas) { log('Diğer sekmedeki bağlantı kapandı.'); if (!radio) setStatus($('status'), 'Diğer sekmedeki bağlantı kapandı. "Bağlan"ı yeniden deneyin.', 'ok'); }
+    othersWas = v;
+  },
+  onCloseRequest: async () => {
+    if (!radio || sim) return;
+    log('Başka bir sekme bağlantıyı kapatmamı istedi; kapatılıyor.');
+    await disconnectNow();
+    setStatus($('status'), 'Bağlantı, başka bir sekmenin isteğiyle kapatıldı', 'warn');
+  },
+});
+addEventListener('pagehide', () => { if (coord) coord.close(); });
 refresh();
 </script>
 </body>

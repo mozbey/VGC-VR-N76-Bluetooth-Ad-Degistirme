@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>VGC VR-N76 Bluetooth Adı ve Açılış Mesajı</title>
 <style>
@@ -39,7 +39,7 @@ a { color: var(--brand-text); }
 .ic { width: 1.15em; height: 1.15em; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.2em; }
 
 /* ---- üst alan ---- */
-.hero { background: linear-gradient(120deg, var(--hero-a) 0%, var(--hero-b) 100%); color: var(--hero-ink); padding: 28px 16px 64px; position: relative; overflow: hidden; }
+.hero { background: linear-gradient(120deg, var(--hero-a) 0%, var(--hero-b) 100%); color: var(--hero-ink); padding: 28px max(16px, env(safe-area-inset-right)) 64px max(16px, env(safe-area-inset-left)); position: relative; overflow: hidden; }
 .hero::after { content: ""; position: absolute; right: -60px; top: -80px; width: 280px; height: 280px; border-radius: 50%; background: rgba(255,255,255,.08); }
 .hero::before { content: ""; position: absolute; right: 90px; bottom: -110px; width: 200px; height: 200px; border-radius: 50%; background: rgba(255,255,255,.06); }
 .wrap { max-width: 860px; margin: 0 auto; position: relative; z-index: 1; }
@@ -53,7 +53,7 @@ a { color: var(--brand-text); }
 .hero a.gh:hover { background: rgba(255,255,255,.14); }
 .hero a.gh:focus-visible { outline-color: #fff; }
 
-main { max-width: 860px; margin: -40px auto 0; padding: 0 16px 8px; display: grid; gap: 16px; position: relative; z-index: 2; }
+main { max-width: 860px; margin: -40px auto 0; padding: 0 max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); display: grid; gap: 16px; position: relative; z-index: 2; }
 
 /* ---- kartlar ---- */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; box-shadow: var(--shadow); }
@@ -72,7 +72,7 @@ main { max-width: 860px; margin: -40px auto 0; padding: 0 16px 8px; display: gri
 
 /* ---- düğmeler ve alanlar ---- */
 button, input[type=text] { font: inherit; }
-.btn { display: inline-flex; align-items: center; gap: 8px; justify-content: center; min-height: 40px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 600; cursor: pointer; text-decoration: none; transition: background .12s, border-color .12s; }
+.btn { display: inline-flex; align-items: center; gap: 8px; justify-content: center; min-height: 44px; max-width: 100%; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 600; cursor: pointer; text-decoration: none; transition: background .12s, border-color .12s; }
 .btn:hover:not(:disabled) { border-color: var(--brand); background: var(--surface-2); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); }
@@ -82,18 +82,20 @@ button, input[type=text] { font: inherit; }
 .btn.outline-danger { background: transparent; border-color: var(--danger); color: var(--danger); }
 .btn.outline-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 12%, transparent); border-color: var(--danger); }
 .btn.dl { color: var(--brand-text); border-color: var(--brand); }
-input[type=text] { width: 100%; min-height: 42px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-family: var(--mono); font-size: 14px; }
+input[type=text] { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-family: var(--mono); font-size: 14px; }
 input[type=text]:hover { border-color: var(--muted); }
 input[type=text]:focus-visible { outline-offset: 0; border-color: var(--focus); }
 label.field { display: block; font-weight: 600; font-size: 14px; }
 label.field input { margin-top: 6px; font-weight: 400; }
 .counter { font-size: 12.5px; color: var(--muted); font-family: var(--mono); }
 .checks { display: grid; gap: 8px; margin: 12px 0; }
-.checks label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-.checks input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--brand); flex: none; }
+.checks label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; min-height: 44px; padding: 4px 0; }
+.checks input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--brand); flex: none; }
 input[type=radio] { accent-color: var(--brand); width: 18px; height: 18px; margin: 0 8px 0 0; vertical-align: -3px; }
-.mode { display: flex; flex-wrap: wrap; gap: 8px 20px; }
-.mode label { cursor: pointer; }
+.mode { display: flex; flex-direction: column; gap: 2px; }
+.mode label { cursor: pointer; display: flex; align-items: center; min-height: 44px; }
+.mode label:has(input:disabled) { cursor: not-allowed; opacity: .55; }
+.btn.dl { overflow-wrap: anywhere; text-align: left; }
 
 /* ---- rozetler ---- */
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700; background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
@@ -157,17 +159,24 @@ details.pre summary { cursor: pointer; font-weight: 700; font-size: 16px; }
 .sub { font-size: 14px; font-weight: 700; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
 #log { height: 150px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; white-space: pre-wrap; margin: 0; }
 
-footer { text-align: center; color: var(--muted); font-size: 13.5px; padding: 18px 16px 32px; }
+footer { text-align: center; color: var(--muted); font-size: 13.5px; padding: 18px max(16px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 footer .ic { color: var(--brand); }
 
 @media (max-width: 520px) {
-  .hero { padding: 20px 14px 56px; }
-  main { padding: 0 12px 8px; gap: 14px; }
+  .hero { padding: 20px max(14px, env(safe-area-inset-right)) 56px max(14px, env(safe-area-inset-left)); }
+  main { padding: 0 max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); gap: 14px; }
   .card { padding: 16px 14px; border-radius: 14px; }
   .kv { grid-template-columns: 1fr; gap: 0; }
   .kv dt { margin-top: 8px; font-size: 12.5px; } .kv dt:first-child { margin-top: 0; }
   .btn { flex: 1 1 100%; }
   .step-head h2 { font-size: 17px; }
+}
+/* dokunmatik ve dar ekranlar: ≥44 px hedefler, iOS'un yakınlaştırmasını önlemek için ≥16 px yazı */
+@media (pointer: coarse), (max-width: 700px) {
+  input[type=text], textarea { font-size: 16px; }
+  summary { min-height: 44px; display: flex; align-items: center; }
+  .hero a.gh { min-height: 44px; }
+  input[type=radio] { width: 22px; height: 22px; }
 }
 </style>
 </head>
@@ -214,11 +223,19 @@ footer .ic { color: var(--brand); }
   <section class="card">
     <details class="pre">
       <summary>Başlamadan önce</summary>
+      <p class="sub" style="margin-top:10px">Bilgisayar (Chrome/Edge, Bluetooth COM portu)</p>
       <ol class="steps-list">
         <li>Telsizi bilgisayarla <b>Bluetooth'tan eşleştirin</b>. Telefondaki resmî uygulamayı ve HTCommander gibi programları kapatın (telsiz aynı anda tek seri bağlantı kabul eder).</li>
         <li>Windows'ta bir <b>giden COM portu</b> olmalı: <i>Ayarlar → Bluetooth ve cihazlar → Cihazlar → Diğer Bluetooth ayarları → COM Bağlantı Noktaları → Ekle → Giden</i>, telsizi seçin, hizmet olarak <b>SPP Dev</b>. Çoğu zaman Windows bunu eşleştirmede kendisi oluşturur ("Bluetooth bağlantısı üzerinden Standart Seri (COM…)").</li>
         <li><b>Chrome</b> veya <b>Edge</b> (masaüstü) kullanın. Firefox ve Safari Web Serial'i desteklemez.</li>
-        <li>Bu sayfa bilgisayarınızdan hiçbir veri göndermez; her şey tarayıcıda ve COM portu üzerinden telsizle olur.</li>
+        <li>Bu sayfa bilgisayarınızdan hiçbir veri göndermez; her şey tarayıcıda ve Bluetooth bağlantısı üzerinden telsizle olur.</li>
+      </ol>
+      <p class="sub" style="margin-top:14px">Telefon / tablet (Android Chrome, BLE)</p>
+      <ol class="steps-list">
+        <li><b>Android'de Chrome</b> kullanın. Telefonda Bluetooth açık olsun (Chrome için konum izni ve konum hizmeti de gerekebilir). iPhone/iPad'deki Safari Web Bluetooth'u desteklemez; Web Bluetooth destekli bir tarayıcı gerekir.</li>
+        <li><b>VERO HT</b> uygulamasını ve telsize bağlı diğer uygulamaları tamamen kapatın (telsiz aynı anda tek BLE istemcisi kabul eder). Telsizin Bluetooth'u açık olsun.</li>
+        <li>"Bağlan" adımında <b>BLE (telefon/tablet)</b> seçeneğini seçin, <b>Bağlan</b>'a basın ve listeden telsizi seçin. Telsizin adı değiştirilmiş olabilir (ör. MURATOZ_N76); bu yüzden tüm Bluetooth cihazları listelenir.</li>
+        <li>Telsiz komutları eşleştirilmiş bağlantı ister: ilk komutta Android bir <b>eşleştirme penceresi</b> açabilir, onaylayın. Olmazsa telefonun Bluetooth ayarlarından telsizin eski eşleşmesini "unut" deyip yeniden deneyin.</li>
       </ol>
     </details>
   </section>
@@ -230,11 +247,13 @@ footer .ic { color: var(--brand); }
       <h2 id="h1">Bağlan</h2>
     </div>
     <div class="mode" role="radiogroup" aria-label="Bağlantı türü">
-      <label><input type="radio" name="mode" value="serial" checked>Gerçek telsiz (Bluetooth COM portu)</label>
+      <label><input type="radio" name="mode" value="serial">Gerçek telsiz · Bluetooth COM portu (bilgisayar, Chrome/Edge)</label>
+      <label><input type="radio" name="mode" value="ble">Gerçek telsiz · BLE (telefon/tablet, Android Chrome)</label>
       <label><input type="radio" name="mode" value="sim">Simülatör (deneme, telsize dokunmaz)</label>
     </div>
-    <p class="note warn" id="noSerial" hidden>Bu tarayıcıda Web Serial yok. Gerçek telsiz için masaüstünde Chrome veya Edge kullanın; simülatör her tarayıcıda çalışır.</p>
-    <p class="note">Bağlan'a basınca listeden telsize ait COM portunu seçin (Windows'ta iki Bluetooth COM portu olur; telsize yalnız <b>giden</b> olan bağlanır). Port açılırken Bluetooth bağlantısı kurulur; birkaç saniye, bazen yarım dakikaya kadar sürebilir ve bu normaldir.</p>
+    <p class="note warn" id="noSerial" hidden></p>
+    <p class="note warn" id="noBle" hidden>Bu tarayıcı Web Bluetooth desteklemiyor; Android Chrome kullanın. iPhone/iPad için Web Bluetooth destekli bir tarayıcı gerekir. Simülatör her tarayıcıda çalışır.</p>
+    <p class="note" id="connNote"></p>
     <div class="row">
       <button class="btn primary" id="connectBtn"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg> Bağlan</button>
       <button class="btn" id="disconnectBtn" disabled>Bağlantıyı kes</button>
@@ -435,7 +454,7 @@ function refresh() {
   $('disconnectBtn').disabled = !on || busy;
   $('readBtn').disabled = !on || busy;
   $('fullBtn').disabled = !on || busy;
-  document.querySelectorAll('input[name=mode]').forEach(r => r.disabled = on || busy);
+  document.querySelectorAll('input[name=mode]').forEach(r => r.disabled = on || busy || (r.value === 'serial' && !hasSerial) || (r.value === 'ble' && !hasBle));
   $('chipSim').hidden = !(on && sim);
   setChip($('chipConn'), on ? 'Bağlı' : 'Bağlı değil', on ? 'ok' : '');
   $('backupNote').hidden = !(on && didOrig && !backupSaved);
@@ -531,33 +550,41 @@ function resetInfo() {
 }
 
 /* ---- bağlantı ---- */
-let lastPort = null;
+let lastTarget = null;       // { kind: 'serial', port } | { kind: 'ble', device }
+let bleLink = null, activeKind = null;
+const KIND_LABELS = { serial: ['Aynı portla tekrar dene', 'Başka port seç…'], ble: ['Aynı cihazla tekrar dene', 'Başka cihaz seç…'] };
 
 function hideConnHelp() { $('connHelp').hidden = true; }
-function showConnHelp(info) {
+function showConnHelp(info, kind) {
+  kind = kind || activeKind || 'serial';
   $('connHelpTitle').textContent = info.title;
   $('connHelpDetail').textContent = info.detail;
   const ul = $('connHelpList'); ul.innerHTML = '';
   for (const c of info.causes) { const li = document.createElement('li'); li.textContent = c; ul.appendChild(li); }
-  $('retrySameBtn').hidden = !lastPort;
+  $('retrySameBtn').textContent = KIND_LABELS[kind][0]; $('repickBtn').textContent = KIND_LABELS[kind][1];
+  $('retrySameBtn').hidden = !(lastTarget && lastTarget.kind === kind);
   $('connHelp').hidden = false;
 }
+/** Eşleştirme hatası bağlıyken de (okuma/yazma sırasında) açıklamalı gösterilir. */
+function surfaceBle(e) { if (e && e.bleKind === 'pairing') showConnHelp(N.explainBleError(e, 'write'), 'ble'); }
 
-/** reusePort: son denenen portu yeniden aç; forcePick: simülatör seçili olsa bile port seçiciyi aç. */
-async function connect(reusePort, forcePick) {
+/** reuse: son hedefi ({kind, port|device}) yeniden aç; forceKind: seçili moddan bağımsız taşıyıcı (ör. "Başka ... seç"). */
+async function connect(reuse, forceKind) {
+  const kind = forceKind || (reuse && reuse.kind) || mode();
+  activeKind = kind;
   busy = true; hideConnHelp(); refresh(); setStatus($('status'), 'Bağlanıyor…');
   let phase = 'open';
   try {
-    if (!reusePort && !forcePick && mode() === 'sim') {
+    const limit = Math.round(N.CONNECT_TIMEOUT_MS / 1000);
+    const tick = s => setStatus($('status'), 'Bluetooth bağlantısı kuruluyor… ' + s + ' sn (en çok ' + limit + ' sn sürebilir, bu normal olabilir)');
+    if (kind === 'sim') {
       sim = N.createSimulator(N.defaultBlob('VR-N76'));
       radio = new N.Radio(sim.io); sim.radio = radio;
       log('Simülatör başlatıldı (gerçek telsize hiçbir şey gönderilmiyor).');
-    } else {
-      if (reusePort) port = reusePort;
+    } else if (kind === 'serial') {
+      if (reuse) port = reuse.port;
       else { phase = 'pick'; port = await navigator.serial.requestPort(); phase = 'open'; }
-      lastPort = port;
-      const limit = Math.round(N.CONNECT_TIMEOUT_MS / 1000);
-      const tick = s => setStatus($('status'), 'Bluetooth bağlantısı kuruluyor… ' + s + ' sn (en çok ' + limit + ' sn sürebilir, bu normal olabilir)');
+      lastTarget = { kind: 'serial', port };
       tick(0);
       log('Port açılıyor (Bluetooth bağlantısı kurulur, en çok ' + limit + ' sn beklenir)…');
       await N.openPort(port, { baudRate: 115200 }, N.CONNECT_TIMEOUT_MS, tick);
@@ -571,13 +598,29 @@ async function connect(reusePort, forcePick) {
         if (radio === myRadio && why) lost(why);
       })();
       log('Port açık.');
+    } else {
+      let device;
+      if (reuse) device = reuse.device;
+      else { phase = 'pick'; device = await navigator.bluetooth.requestDevice(N.bleRequestOptions()); phase = 'open'; }
+      lastTarget = { kind: 'ble', device };
+      tick(0);
+      log('BLE: "' + (device.name || 'adsız cihaz') + '" bağlanılıyor (en çok ' + limit + ' sn beklenir)…');
+      let link = null;
+      const myRadio = new N.Radio({ write: u8 => link.write(u8) });
+      link = await N.openBleLink(device, {
+        timeoutMs: N.CONNECT_TIMEOUT_MS, onTick: tick,
+        onData: u8 => myRadio.feed(u8),
+        onDisconnect: () => { if (radio === myRadio) lost('Telsizin Bluetooth (BLE) bağlantısı koptu.'); },
+      });
+      bleLink = link; radio = myRadio;
+      log('BLE bağlandı (' + link.profile + ' servisi; yazma: ' + (link.writeMode === 'response' ? 'yanıtlı' : '20 baytlık parçalarla') + ').');
     }
-    setStatus($('status'), 'Bağlı', 'ok');
+    setStatus($('status'), 'Bağlı' + (kind === 'ble' && lastTarget.device.name ? ' (' + lastTarget.device.name + ')' : ''), 'ok');
   } catch (e) {
-    const info = N.explainPortError(e, phase);
+    const info = kind === 'ble' ? N.explainBleError(e, phase) : N.explainPortError(e, phase);
     await teardown();
-    if (info.kind === 'cancel') { log('Port seçilmedi.'); setStatus($('status'), 'Port seçilmedi.'); }
-    else { log('Bağlanamadı: ' + info.detail); setStatus($('status'), 'Bağlanamadı', 'bad'); showConnHelp(info); }
+    if (info.kind === 'cancel') { log(info.title); setStatus($('status'), info.title); }
+    else { log('Bağlanamadı: ' + info.detail); setStatus($('status'), 'Bağlanamadı', 'bad'); showConnHelp(info, kind); }
   } finally { busy = false; refresh(); }
 }
 
@@ -587,7 +630,7 @@ async function lost(why) {
   busy = true; refresh(); log(why);
   await teardown();
   busy = false; setStatus($('status'), 'Bağlantı koptu', 'bad');
-  showConnHelp(N.explainPortError(Object.assign(new Error(why), { name: 'ConnectionLost' }), 'open'));
+  showConnHelp((activeKind === 'ble' ? N.explainBleError : N.explainPortError)(Object.assign(new Error(why), { name: 'ConnectionLost' }), 'open'), activeKind);
   refresh();
 }
 
@@ -595,6 +638,7 @@ async function teardown() {
   radio = null; sim = null; didOrig = didCur = msgOrig = msgCur = null; backupSaved = false; foreign = false;
   written.name = written.msg = false;
   await N.closeSerial({ reader, writer, port });
+  if (bleLink) { const l = bleLink; bleLink = null; await l.close(); }
   reader = writer = port = null;
   resetInfo();
   for (const id of ['backupDl', 'fullDl']) $(id).innerHTML = '';
@@ -609,14 +653,14 @@ async function teardown() {
 /* ---- okuma ve zorunlu yedek ---- */
 async function readNow() {
   busy = true; refresh(); setChip($('chipRead'), 'Okunuyor…', 'busy');
-  let changed = false, failed = false;
+  let changed = false, failed = false, stop = false;   // stop: eşleştirme hatasında kalan okumalar denenmez (art arda eşleştirme penceresi açılmasın)
   try {
     try {
       const info = await radio.getDevInfo();
       showInfo(info);
       log('Telsiz bilgisi: ürün=' + info.product + ', donanım=' + info.hw + ', yazılım=' + info.fw);
-    } catch (e) { failed = true; log('Telsiz bilgisi okunamadı: ' + e.message); }
-    try {
+    } catch (e) { failed = true; stop = !!(e && e.bleKind === 'pairing'); log('Telsiz bilgisi okunamadı: ' + e.message); surfaceBle(e); }
+    if (!stop) try {
       didCur = await radio.getDid();
       const d = N.parseDid(didCur);
       log('Okundu: ad="' + d.model + '", id="' + d.id + '", satıcı=' + d.vendor);
@@ -626,12 +670,12 @@ async function readNow() {
         $('foreignRow').hidden = !foreign;
         if (foreign) log('Uyarı: kimlik alanı incelenen VR-N76\'dan farklı.');
       }
-    } catch (e) { failed = true; log('Bluetooth adı okunamadı: ' + e.message); }
-    try {
+    } catch (e) { failed = true; stop = !!(e && e.bleKind === 'pairing'); log('Bluetooth adı okunamadı: ' + e.message); surfaceBle(e); }
+    if (!stop) try {
       msgCur = await radio.getMsg();
       log('Açılış mesajı: "' + msgCur.text + '"' + (msgCur.ascii ? '' : ' (ASCII dışı bayt içeriyor)'));
       if (!msgOrig) { msgOrig = msgCur; changed = true; }
-    } catch (e) { failed = true; log('Açılış mesajı okunamadı: ' + e.message); }
+    } catch (e) { failed = true; log('Açılış mesajı okunamadı: ' + e.message); surfaceBle(e); }
     showInfo(null);
     if (changed && didOrig) { backupSaved = false; makeBackupLink(); }
     setChip($('chipRead'), failed ? 'Kısmen okundu' : 'Okundu', failed ? 'warn' : 'ok');
@@ -678,7 +722,7 @@ async function fullBackup() {
     setStatus($('fullStatus'), '✓ ' + entries.length + ' komut okundu' + (bad ? ', ' + bad + ' hata durumu' : ''), bad ? 'warn' : 'ok');
     log('Tam yedek tamam: ' + entries.length + ' yanıt' + (bad ? ' (' + bad + ' yanıt hata durumuyla)' : '') + '.');
   } catch (e) {
-    const got = e.partial ? e.partial.length : 0;
+    const got = e.partial ? e.partial.length : 0; surfaceBle(e);
     setStatus($('fullStatus'), 'Durdu (' + (e.failedAt || '?') + '): ' + e.message, 'bad');
     log('Tam yedek yarıda kaldı: ' + e.message + ' [' + got + ' / ' + total + ' okundu, ' + (e.failedAt || '?') + ']');
   } finally { busy = false; refresh(); }
@@ -696,7 +740,7 @@ async function doWrite({ label, run, status, chip, result, onOk, failHint }) {
     result.className = 'banner'; result.innerHTML = html;
     if (onOk) onOk();
   } catch (e) {
-    log('HATA: ' + e.message); setStatus(status, e.message, 'bad');
+    log('HATA: ' + e.message); setStatus(status, e.message, 'bad'); surfaceBle(e);
     if (chip) setChip(chip, 'Doğrulanamadı', 'bad');
     result.className = 'banner warn';
     result.innerHTML = '<b>İşlem doğrulanamadı.</b> ' + failHint;
@@ -724,8 +768,8 @@ async function writeMsg(text, label, status, chip, result, hint) {
 
 $('connectBtn').onclick = () => connect();
 $('disconnectBtn').onclick = async () => { busy = true; hideConnHelp(); refresh(); await teardown(); busy = false; setStatus($('status'), 'Bağlı değil'); log('Bağlantı kesildi.'); refresh(); };
-$('retrySameBtn').onclick = () => { if (lastPort) connect(lastPort); };
-$('repickBtn').onclick = () => connect(null, true);
+$('retrySameBtn').onclick = async () => { if (!lastTarget) return; const t = lastTarget; busy = true; refresh(); await teardown(); busy = false; connect(t); };
+$('repickBtn').onclick = async () => { const k = (lastTarget && lastTarget.kind) || activeKind || mode(); busy = true; refresh(); await teardown(); busy = false; connect(null, k); };
 $('readBtn').onclick = readNow;
 $('fullBtn').onclick = fullBackup;
 for (const id of ['newName', 'newMsg']) $(id).oninput = validate;
@@ -757,9 +801,26 @@ $('restoreFile').onchange = async ev => {
   else await writeMsg(parsed.msg.text, 'GERİ ALMA, açılış mesajı (' + f.name + ')', status, $('chipRestore'), RES);
 };
 
-$('noSerial').hidden = 'serial' in navigator;
-if (!('serial' in navigator)) { document.querySelector('input[name=mode][value=sim]').checked = true; }
-else navigator.serial.addEventListener('disconnect', ev => {
+/* ---- taşıyıcı yetenekleri ve varsayılan seçim ---- */
+const hasSerial = 'serial' in navigator, hasBle = 'bluetooth' in navigator;
+const touchPrimary = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+/** Telefonda (dokunmatik) BLE, masaüstünde COM; hiçbiri yoksa simülatör. */
+function pickDefaultMode(serial, ble, touch) { if (touch && ble) return 'ble'; if (serial) return 'serial'; if (ble) return 'ble'; return 'sim'; }
+const CONN_NOTES = {
+  serial: 'Bağlan\'a basınca listeden telsize ait COM portunu seçin (Windows\'ta iki Bluetooth COM portu olur; telsize yalnız <b>giden</b> olan bağlanır). Port açılırken Bluetooth bağlantısı kurulur; birkaç saniye, bazen yarım dakikaya kadar sürebilir ve bu normaldir.',
+  ble: 'Bağlan\'a basınca listeden telsizi seçin (adı değiştirilmiş olabilir; tüm Bluetooth cihazları listelenir). <b>VERO HT</b> uygulamasını kapatın. İlk komutta Android bir <b>eşleştirme penceresi</b> açabilir; onaylayın. Bağlantı birkaç saniye, bazen yarım dakikaya kadar sürebilir ve bu normaldir.',
+  sim: 'Simülatör telsize hiçbir şey göndermez; tüm akışı güvenle deneyebilirsiniz.',
+};
+function updateModeNote() { $('connNote').innerHTML = CONN_NOTES[mode()]; }
+$('noSerial').textContent = !hasSerial
+  ? 'Bu tarayıcıda Web Serial yok. Bilgisayarda Chrome veya Edge kullanın; telefonda BLE seçeneğini kullanın.'
+  : 'Telefonlarda Web Serial yalnız USB seri aygıtlarını destekler; Bluetooth COM portu çalışmaz. Telefonda BLE seçeneğini kullanın.';
+$('noSerial').hidden = hasSerial && !touchPrimary;
+$('noBle').hidden = hasBle;
+document.querySelector('input[name=mode][value=' + pickDefaultMode(hasSerial, hasBle, touchPrimary) + ']').checked = true;
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', updateModeNote));
+updateModeNote();
+if (hasSerial) navigator.serial.addEventListener('disconnect', ev => {
   if (port && (ev.target === port || ev.port === port)) lost('Telsizin seri portu kayboldu (Bluetooth bağlantısı koptu veya telsiz kapandı).');
 });
 refresh();

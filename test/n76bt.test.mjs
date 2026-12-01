@@ -462,3 +462,288 @@ test('yedek dosyası: satır sonlu mesaj gidiş dönüş, eski yedek biçimi ayn
   assert.equal(N.parseBackupFile(JSON.stringify(j)).msg.text, 'IKI\nSATIR');
   assert.deepEqual(N.parseBackupFile('{"get_msg_payload":"0000000054413242495f4e373600"}').msg, { text: 'TA2BI_N76', ascii: true });
 });
+
+/* ---- BLE (Web Bluetooth) taşıyıcısı, sahte navigator.bluetooth nesneleriyle ---- */
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const GAIA = N.BLE_SERVICE_GAIA, BENSHI = N.BLE_SERVICE_BENSHI;
+
+class FakeChar extends EventTarget {
+  constructor(uuid, properties) { super(); this.uuid = uuid; this.properties = properties; this.writes = []; this.notifying = false; this.stopped = 0; this.busy = 0; this.maxBusy = 0; this.failWith = null; this.onWrite = null; }
+  async startNotifications() { if (this.startFail) throw this.startFail; this.notifying = true; }
+  async stopNotifications() { this.stopped++; this.notifying = false; }
+  async _w(kind, v) {
+    this.busy++; this.maxBusy = Math.max(this.maxBusy, this.busy);
+    try {
+      await sleep(1);
+      if (this.failWith) throw this.failWith;
+      const bytes = new Uint8Array(v.buffer ? v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) : v);
+      this.writes.push({ kind, bytes });
+      if (this.onWrite) this.onWrite(bytes);
+    } finally { this.busy--; }
+  }
+  writeValueWithResponse(v) { return this._w('response', v); }
+  writeValueWithoutResponse(v) { return this._w('noresp', v); }
+}
+// bildirim: DataView değerini hedefe koyarak olay yayar
+function emit(ch, u8) { Object.defineProperty(ch, 'value', { value: new DataView(u8.buffer, u8.byteOffset, u8.byteLength), configurable: true }); ch.dispatchEvent(new Event('characteristicvaluechanged')); }
+
+/**
+ * Sahte telsiz GATT'ı. services: { uuid: { chars: { uuid: FakeChar } } }. Sahte beyin: createSimulator; yanıtları 20 baytlık
+ * parçalarla bildirim karakteristiğine verir.
+ */
+function fakeDevice({ profile = 'gaia', writeProps = { write: true, writeWithoutResponse: true }, noWrite1101 = false } = {}) {
+  const sim = N.createSimulator(ORIGINAL, { msg: 'TA2BI_N76' });
+  const dev = new EventTarget();
+  const notify = new FakeChar(profile === 'gaia' ? N.BLE_CHAR_NOTIFY : N.BLE_CHAR_BENSHI_NOTIFY, { notify: true, indicate: true });
+  const write = new FakeChar(profile === 'gaia' ? (noWrite1101 ? N.BLE_CHAR_WRITE_ALT : N.BLE_CHAR_WRITE) : N.BLE_CHAR_BENSHI_WRITE, writeProps);
+  const chunkSizes = [];
+  let pendingReply = [], scheduled = false;
+  sim.radio = { feed(chunk) {
+    pendingReply.push(...chunk);
+    if (scheduled) return; scheduled = true;
+    setTimeout(() => {                                   // aynı turdaki parçalar tek yanıt çerçevesi: 20'şer baytla böl
+      const all = Uint8Array.from(pendingReply); pendingReply = []; scheduled = false;
+      for (let i = 0; i < all.length; i += 20) { const part = all.slice(i, i + 20); chunkSizes.push(part.length); emit(notify, part); }
+    }, 0);
+  } };
+  write.onWrite = bytes => { sim.io.write(bytes); };
+  const chars = profile === 'gaia' ? { [write.uuid]: write, [notify.uuid]: notify } : { [write.uuid]: write, [notify.uuid]: notify };
+  const svcUuid = profile === 'gaia' ? GAIA : BENSHI;
+  const state = { connects: 0, disconnects: 0, requested: [] };
+  dev.gatt = {
+    connected: false,
+    async connect() { state.connects++; if (state.connectDelay) await sleep(state.connectDelay); this.connected = true; return this; },
+    disconnect() { state.disconnects++; this.connected = false; },
+    async getPrimaryService(uuid) {
+      state.requested.push(uuid);
+      if (uuid !== svcUuid) throw Object.assign(new Error('No Services matching UUID ' + uuid + ' found in Device.'), { name: 'NotFoundError' });
+      return { async getCharacteristic(c) { if (!chars[c]) throw Object.assign(new Error('No Characteristics matching UUID ' + c + ' found in Service.'), { name: 'NotFoundError' }); return chars[c]; } };
+    },
+  };
+  dev.drop = () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); };
+  return { dev, sim, write, notify, chunkSizes, state };
+}
+
+async function bleSession(opts, linkOpts) {
+  const f = fakeDevice(opts);
+  const radio = new N.Radio({ write: u8 => f.link.write(u8) }, 800);
+  f.radio = radio;
+  f.dropped = 0;
+  f.link = await N.openBleLink(f.dev, { onData: u8 => radio.feed(u8), onDisconnect: () => f.dropped++, ...linkOpts });
+  return f;
+}
+
+test('BLE: seçici ada göre süzmez, iki servisi isteğe bağlı ister', () => {
+  const o = N.bleRequestOptions();
+  assert.equal(o.acceptAllDevices, true);
+  assert.equal(o.filters, undefined);
+  assert.deepEqual(o.optionalServices, ['00001100-d102-11e1-9b23-00025b00a5a5', '00000001-ba2a-46c9-ae49-01b0961f68bb']);
+  assert.equal(N.BLE_CHAR_WRITE, '00001101-d102-11e1-9b23-00025b00a5a5');
+  assert.equal(N.BLE_CHAR_NOTIFY, '00001102-d102-11e1-9b23-00025b00a5a5');
+  assert.equal(N.BLE_CHAR_WRITE_ALT, '00001103-d102-11e1-9b23-00025b00a5a5');
+});
+
+test('BLE: GAIA servisi bulunur (1101 yazma, 1102 bildirim, bildirim yazmadan önce açılır)', async () => {
+  const f = await bleSession();
+  assert.equal(f.link.profile, 'gaia');
+  assert.equal(f.link.writeUuid, N.BLE_CHAR_WRITE);
+  assert.equal(f.link.notifyUuid, N.BLE_CHAR_NOTIFY);
+  assert.equal(f.notify.notifying, true);
+  assert.equal(f.write.writes.length, 0);
+  assert.deepEqual(f.state.requested, [GAIA]);
+  await f.link.close();
+});
+
+test('BLE: 1101 yoksa yedek yazma 1103 kullanılır', async () => {
+  const f = await bleSession({ noWrite1101: true });
+  assert.equal(f.link.writeUuid, N.BLE_CHAR_WRITE_ALT);
+  await f.link.close();
+});
+
+test('BLE: yalnız Benshi servisi varsa ona düşülür (0002 yazma, 0003 bildirim)', async () => {
+  const f = await bleSession({ profile: 'benshi' });
+  assert.equal(f.link.profile, 'benshi');
+  assert.deepEqual(f.state.requested, [GAIA, BENSHI]);
+  assert.equal(f.link.writeUuid, N.BLE_CHAR_BENSHI_WRITE);
+  assert.equal(f.link.notifyUuid, N.BLE_CHAR_BENSHI_NOTIFY);
+  const did = await f.radio.getDid();                        // Benshi üzerinden de aynı GAIA çerçeveleri
+  assert.equal(N.parseDid(did).model, 'VR-N76');
+  await f.link.close();
+});
+
+test('BLE: hiçbir servis yoksa açıklayıcı hata verir ve kaynakları bırakır', async () => {
+  const dev = new EventTarget();
+  let disc = 0;
+  dev.gatt = { async connect() { return this; }, disconnect() { disc++; }, async getPrimaryService(u) { throw Object.assign(new Error('No Services matching UUID ' + u), { name: 'NotFoundError' }); } };
+  const err = await N.openBleLink(dev, {}).then(() => null, e => e);
+  assert.equal(err.name, 'NotFoundError');
+  const info = N.explainBleError(err, 'open');
+  assert.equal(info.kind, 'no-service');
+  assert.match(info.causes.join('\n'), /ada göre süzülmez/);
+  assert.ok(disc >= 1);
+});
+
+test('BLE: 20 baytlık parçalı bildirimler birleşir (GET_DID yanıtı 43 bayt = 20+20+3)', async () => {
+  const f = await bleSession();
+  const did = await f.radio.getDid();
+  assert.equal(N.parseDid(did).model, 'VR-N76');
+  assert.deepEqual(f.chunkSizes, [20, 20, 3]);
+  const info = await f.radio.getDevInfo();
+  assert.equal(info.fw, 150);
+  assert.deepEqual(f.chunkSizes.slice(3), [20, 1]);             // 8 başlık + 1 durum + 12 veri = 21 bayt → 20 + 1
+  await f.link.close();
+});
+
+test('BLE: tam yedek parçalı bildirimlerle de çalışır, istekler art arda gider', async () => {
+  const f = await bleSession();
+  const entries = await f.radio.readBackup();
+  assert.equal(entries.length, 46);
+  assert.equal(f.sim.overlap, false);
+  assert.equal(f.write.maxBusy, 1);
+  await f.link.close();
+});
+
+test('BLE: yanıtlı yazma destekliyse çerçeve tek seferde (uzun yazma), 62 baytlık SET_MSG parçalanmaz', async () => {
+  const f = await bleSession({ writeProps: { write: true, writeWithoutResponse: true } });
+  assert.equal(f.link.writeMode, 'response');
+  await f.radio.getMsg();
+  const text = 'ABCDEFGHIJ\nKLMNOPQRST\nUVWXYZ0123\n456789abcd\nefghijklmn';   // 54 bayt değil; 50 bayt
+  assert.equal(text.length, 54);
+  const msg = text.slice(0, 50);
+  const back = await f.radio.setMsg(msg);
+  assert.equal(back.text, msg);
+  const sets = f.write.writes.filter(w => w.bytes[7] === 67);
+  assert.equal(sets.length, 1);
+  assert.equal(sets[0].kind, 'response');
+  assert.equal(sets[0].bytes.length, 8 + 4 + 50);
+  assert.ok(f.write.writes.every(w => w.kind === 'response'));
+  await f.link.close();
+});
+
+test('BLE: yalnız yanıtsız yazma varsa çerçeve 20 baytlık parçalara bölünüp sırayla yazılır', async () => {
+  const f = await bleSession({ writeProps: { writeWithoutResponse: true } });
+  assert.equal(f.link.writeMode, 'chunked');
+  await f.radio.getMsg();
+  f.write.writes.length = 0;
+  const msg = 'A'.repeat(20) + '\n' + 'B'.repeat(20) + '\n' + 'C'.repeat(7);     // 49 bayt → 8+4+49 = 61 bayt
+  await f.radio.setMsg(msg);
+  const parts = f.write.writes.filter(w => w.kind === 'noresp').slice(0, 4);
+  assert.deepEqual(parts.map(p => p.bytes.length), [20, 20, 20, 1]);
+  const joined = Uint8Array.from(parts.flatMap(p => [...p.bytes]));
+  assert.equal(N.toHex(joined), N.toHex(N.buildFrame(2, 67, N.buildMsgPayload(msg))));
+  assert.equal(f.write.maxBusy, 1);                                              // parçalar paralel gitmez
+  assert.ok(f.write.writes.every(w => w.kind === 'noresp'));
+  await f.link.close();
+});
+
+test('BLE: izin listesi korumaları taşıyıcıdan bağımsız geçerli, yasak komut BLE\'ye hiç yazılmaz', async () => {
+  const f = await bleSession();
+  await assert.rejects(f.radio._request(52, new Uint8Array(0)), /izin listesinde/);
+  await assert.rejects(f.radio.setMsg('MERHABA'), /Önce telsizden okuyun/);
+  assert.equal(f.write.writes.length, 0);
+  await f.link.close();
+});
+
+test('BLE: eşleştirme hatası anlaşılır mesajla bildirilir ve yazma yeniden denenmez', async () => {
+  const f = await bleSession();
+  await f.radio.getMsg();
+  f.write.writes.length = 0;
+  f.write.failWith = Object.assign(new Error('GATT Error: Insufficient authentication.'), { name: 'NetworkError' });
+  let attempts = 0; const orig = f.write.writeValueWithResponse.bind(f.write);
+  f.write.writeValueWithResponse = v => { attempts++; return orig(v); };
+  const err = await f.radio.setMsg('MERHABA').then(() => null, e => e);
+  assert.ok(err);
+  assert.match(err.message, /Eşleştirme gerekiyor/);
+  assert.match(err.message, /eşleştirme penceresi/);
+  assert.equal(err.bleKind, 'pairing');
+  assert.equal(attempts, 1);                                       // otomatik yeniden deneme yok
+  assert.equal(f.write.writes.length, 0);
+  const info = N.explainBleError(err, 'write');
+  assert.equal(info.kind, 'pairing');
+  const all = info.causes.join('\n');
+  assert.match(all, /unut/);
+  assert.match(all, /VERO HT/);
+  assert.match(all, /Bluetooth'unu kapatıp açın/);
+  await f.link.close();
+});
+
+test('BLE: hata sınıflandırma (iptal, zaman aşımı, kopma, izin, genel)', () => {
+  const e = (name, message) => Object.assign(new Error(message), { name });
+  assert.equal(N.explainBleError(e('NotFoundError', 'User cancelled the requestDevice() chooser.'), 'pick').kind, 'cancel');
+  assert.equal(N.explainBleError(e('TimeoutError', 'x'), 'open').kind, 'timeout');
+  assert.equal(N.explainBleError(e('ConnectionLost', 'x'), 'open').kind, 'lost');
+  assert.equal(N.explainBleError(e('NetworkError', 'GATT Server is disconnected. Cannot perform GATT operations.'), 'write').kind, 'lost');
+  assert.equal(N.explainBleError(e('InvalidStateError', 'GATT Server is disconnected.'), 'write').kind, 'lost');
+  assert.equal(N.explainBleError(e('NetworkError', 'GATT Error: Insufficient encryption.'), 'open').kind, 'pairing');
+  assert.equal(N.explainBleError(e('SecurityError', 'x'), 'pick').kind, 'security');
+  assert.equal(N.explainBleError(e('NotSupportedError', 'x'), 'open').kind, 'unsupported');
+  const gen = N.explainBleError(e('NetworkError', 'Connection attempt failed.'), 'open');
+  assert.equal(gen.kind, 'open');
+  assert.equal(gen.causes.length, 5);
+  assert.match(gen.causes.join('\n'), /konum izni/);
+});
+
+test('BLE: bildirim açma yetki hatası bağlanmayı başarısız kılar ve bağlantıyı bırakır', async () => {
+  const f = fakeDevice();
+  f.notify.startFail = Object.assign(new Error('GATT operation not permitted.'), { name: 'NotAllowedError' });
+  const err = await N.openBleLink(f.dev, {}).then(() => null, e => e);
+  assert.ok(err);
+  assert.equal(N.explainBleError(err, 'open').kind, 'pairing');
+  assert.equal(f.state.disconnects >= 1, true);
+  assert.equal(f.dev.gatt.connected, false);
+});
+
+test('BLE: bağlantı kopması onDisconnect çağırır, sonraki yazma ConnectionLost verir', async () => {
+  const f = await bleSession();
+  await f.radio.getDid();
+  f.dev.drop();
+  assert.equal(f.dropped, 1);
+  const err = await f.radio.getDid().then(() => null, e => e);
+  assert.equal(err.name, 'ConnectionLost');
+  assert.equal(N.explainBleError(err, 'write').kind, 'lost');
+  f.dev.drop();
+  assert.equal(f.dropped, 1);                                      // tek bildirim
+});
+
+test('BLE: close() bildirimi kapatır, dinleyicileri kaldırır, GATT bağlantısını keser', async () => {
+  const f = await bleSession();
+  await f.link.close();
+  assert.equal(f.notify.stopped, 1);
+  assert.equal(f.dev.gatt.connected, false);
+  f.dev.drop();
+  assert.equal(f.dropped, 0);                                      // close sonrası olay iletilmez
+  const before = f.radio.pending; emit(f.notify, Uint8Array.of(1, 2, 3));   // dinleyici kalkmış: hata yok
+  assert.equal(f.radio.pending, before);
+});
+
+test('BLE: bağlanma zaman aşımı TimeoutError verir; geç tamamlanırsa bağlantı bırakılır', async () => {
+  const f = fakeDevice();
+  f.state.connectDelay = 300;
+  const t0 = Date.now(); const ticks = [];
+  const err = await N.openBleLink(f.dev, { timeoutMs: 1100, onTick: s => ticks.push(s) }).then(() => null, e => e);
+  // gecikme 300 ms < 1100 ms: bağlanır; bu kez gerçekten takılan bir cihaz
+  assert.equal(err, null);
+  const dev = new EventTarget(); let disc = 0, release;
+  dev.gatt = { connect: () => new Promise(r => { release = () => r(dev.gatt); }), disconnect() { disc++; }, async getPrimaryService() { return { async getCharacteristic() { return new FakeChar('x', { write: true }); } }; } };
+  const e2 = await N.openBleLink(dev, { timeoutMs: 1150, onTick: s => ticks.push(s) }).then(() => null, e => e);
+  assert.equal(e2.name, 'TimeoutError');
+  assert.match(e2.message, /sn içinde kurulamadı/);
+  assert.ok(Date.now() - t0 >= 1100);
+  assert.ok(ticks.includes(1));
+  assert.ok(disc >= 1);
+  const before = disc;
+  release(); await sleep(20);
+  assert.ok(disc > before);                                         // geç gelen bağlantı hemen kesildi
+});
+
+test('BLE: sarılmış eşleştirme hatasında ayrıntı özgün GATT hatasını gösterir', async () => {
+  const f = await bleSession();
+  await f.radio.getMsg();
+  f.write.failWith = Object.assign(new Error('GATT Error: Insufficient authentication.'), { name: 'NetworkError' });
+  const err = await f.radio.setMsg('X').then(() => null, e => e);
+  const info = N.explainBleError(err, 'write');
+  assert.equal(info.kind, 'pairing');
+  assert.match(info.detail, /^NetworkError: GATT Error: Insufficient authentication/);
+  await f.link.close();
+});

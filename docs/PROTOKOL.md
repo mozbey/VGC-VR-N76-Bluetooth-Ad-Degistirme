@@ -18,6 +18,26 @@ DID değeri, 34 bayt:
 
 Telsiz Bluetooth Classic üzerinde 3 RFCOMM servisi sunar; GAIA komut hattı SDP'de **"SPP Dev"** (UUID `0x1101`) olarak görünür. Windows bu servise bağlanan bir giden sanal COM portu oluşturur; sayfa bu porta Web Serial ile bağlanır. Baud hızı sanal portta anlamsızdır (sayfa 115200 kullanır).
 
+## BLE (Web Bluetooth) taşıyıcısı
+
+Telefonlarda (Android Chrome) Bluetooth COM portu yoktur; sayfa telsize **GATT** üzerinden bağlanır. Aynı GAIA çerçeveleri (`FF 01 ...`) doğrudan yazma karakteristiğine gider; yanıtlar bildirim/indication olarak ATT MTU parçalarıyla gelir (varsayılan yük 20 bayt), `FrameParser` ile birleştirilir (örn. `GET_DID` yanıtı 43 bayt = 20 + 20 + 3).
+
+| Rol | UUID |
+|---|---|
+| GAIA kontrol servisi (önce denenir) | `00001100-d102-11e1-9b23-00025b00a5a5` |
+| Komut yazma | `00001101-d102-11e1-9b23-00025b00a5a5` |
+| Yedek yazma (1101 yoksa) | `00001103-d102-11e1-9b23-00025b00a5a5` |
+| Yanıt bildirimi/indication | `00001102-d102-11e1-9b23-00025b00a5a5` |
+| Alternatif Benshi servisi (1100 yoksa) | `00000001-ba2a-46c9-ae49-01b0961f68bb` |
+| Benshi yazma / bildirim | `...0002...` / `...0003-ba2a-46c9-ae49-01b0961f68bb` |
+
+- Cihaz seçici `acceptAllDevices: true` ile açılır (`optionalServices`: iki servis). Telsiz reklamındaki ad değiştirilebildiği için ada göre süzme yapılmaz.
+- Sıra: GATT bağlan → servis → yazma ve bildirim karakteristikleri → **bildirimleri aç** → ilk komut. Komutlar eşleştirme (bonding) ister; eşleşmemiş telefonda yazma "Insufficient Authentication" (ATT hata 5) ile reddedilebilir ve Android eşleştirme penceresi çıkabilir.
+- Yazma: karakteristik yanıtlı yazmayı (`write`) destekliyorsa çerçeve tek `writeValueWithResponse` ile (uzun yazma; 62 baytlık `SET_MSG` çerçevesi için gerekir) gönderilir. Yalnız `writeWithoutResponse` varsa çerçeve 20 baytlık parçalara bölünüp sırayla yazılır. Hiçbir yazma otomatik yeniden denenmez.
+- İzin listesi ve yazma korumaları taşıyıcıdan bağımsızdır (`Radio`); BLE katmanı yalnız bayt taşır.
+- `gattserverdisconnected` olayı arayüzü sıfırlar. Bağlanma 60 sn ile sınırlıdır; süre dolarsa GATT bağlantısı kesilir.
+- Kısıtlar: iOS Safari Web Bluetooth'u desteklemez; Web Bluetooth yalnız HTTPS/localhost'ta çalışır; telsiz aynı anda tek BLE istemcisi kabul eder (VERO HT kapalı olmalı). Gerçek telsizde `indicate`-yalnız bildirim kurulumunun zaman aşımına uğradığı durumlarda HTCommander okuma yoklamasına (poll) düşer; bu sayfada **yoklama yoktur**, bildirim açılamazsa bağlanma hata verir.
+
 ## GAIA çerçevesi
 
 ```
@@ -143,6 +163,7 @@ Yazma öncesi zorunlu yedek (`vr-n76-geri-alma-1`) yalnız `get_did_payload`, `g
 | 50 baytlık veya boş açılış mesajı, ASCII dışı bayt içeren mesajın telsizdeki davranışı | denenmedi |
 | Açılış ekranı düzeni: çok satır, orantılı genişlik, 155 px taşma, 18 px aralık | telsiz yazılımının kod analizi; **5 satırlık mesaj gerçek VR-N76'da düzgün göründü** (kullanıcı testi); tek tek piksel ölçümü ve ortalama ayrıca ölçülmedi |
 | Çok satırlı mesajın web sayfasından yazılması | gerçek VR-N76'da çalıştı (kullanıcı testi: 5 satır yazıldı ve görüntülendi); geri okuma/geri alma ve ekran önizlemesinin doğruluğu gerçek telsizde ayrıca denenmedi, simülatör ve birim testleriyle doğrulandı |
+| BLE taşıyıcısı (telefon): GATT, servis bulma, parçalı bildirim, yazma, eşleştirme hatası, kopma | HTCommander web profili ve resmî uygulama analizi; yalnız sahte `navigator.bluetooth` nesneleri, simülatör ve birim testleri. **Gerçek telsizde bu depodan BLE komutu henüz denenmedi.** Önceki PC taramasında eşleştirme olmadığı için BLE yazma ATT hata 5 verdi |
 
 ## Davranış ve sınırlar
 

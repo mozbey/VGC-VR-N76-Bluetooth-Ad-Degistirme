@@ -532,6 +532,185 @@
     try { if (h.port) await h.port.close(); } catch (e) {}
   }
 
+  /* ---- Web Bluetooth (BLE) taşıyıcısı: telefon/tablet ---- */
+  // HTCommander "web" profili ve resmî uygulama analizinden uyarlandı. Aynı GAIA çerçeveleri (FF 01 ...) doğrudan
+  // yazma karakteristiğine gider; yanıtlar bildirim/indication ile ATT MTU parçaları (varsayılan ~20 bayt) halinde gelir.
+
+  const BLE_SERVICE_GAIA = '00001100-d102-11e1-9b23-00025b00a5a5';
+  const BLE_CHAR_WRITE = '00001101-d102-11e1-9b23-00025b00a5a5';
+  const BLE_CHAR_WRITE_ALT = '00001103-d102-11e1-9b23-00025b00a5a5';
+  const BLE_CHAR_NOTIFY = '00001102-d102-11e1-9b23-00025b00a5a5';
+  const BLE_SERVICE_BENSHI = '00000001-ba2a-46c9-ae49-01b0961f68bb';
+  const BLE_CHAR_BENSHI_WRITE = '00000002-ba2a-46c9-ae49-01b0961f68bb';
+  const BLE_CHAR_BENSHI_NOTIFY = '00000003-ba2a-46c9-ae49-01b0961f68bb';
+  const BLE_CHUNK = 20;   // yalnız yanıtsız yazmada: ATT varsayılan MTU yükü
+  /** Önce GAIA servisi, yoksa Benshi servisi denenir. */
+  const BLE_PROFILES = [
+    { name: 'gaia', service: BLE_SERVICE_GAIA, writes: [BLE_CHAR_WRITE, BLE_CHAR_WRITE_ALT], notify: BLE_CHAR_NOTIFY },
+    { name: 'benshi', service: BLE_SERVICE_BENSHI, writes: [BLE_CHAR_BENSHI_WRITE], notify: BLE_CHAR_BENSHI_NOTIFY },
+  ];
+
+  /** Telsiz reklamındaki ad değiştirilebildiği için ada göre süzülmez: tüm cihazlar listelenir. */
+  function bleRequestOptions() {
+    return { acceptAllDevices: true, optionalServices: [BLE_SERVICE_GAIA, BLE_SERVICE_BENSHI] };
+  }
+
+  const BLE_APP = 'VERO HT (resmî) uygulamasını ve telsize bağlı olabilecek diğer uygulamaları tamamen kapatın: telsiz aynı anda tek BLE istemcisi kabul eder.';
+  const BLE_PAIR = 'Eşleştirme gerekiyor olabilir: ilk komutta Android bir eşleştirme penceresi açabilir, onaylayın. Olmazsa telefonun Bluetooth ayarlarından telsizi (eski kaydı) "unut" deyip yeniden eşleştirin.';
+  const BLE_RESTART = 'Telsizin Bluetooth\'unu kapatıp açın (veya telsizi kapatıp açın), sonra tekrar deneyin.';
+  const BLE_PERM = 'Telefonda Bluetooth açık olmalı; Android\'de Chrome için konum izni ve konum hizmeti de gerekebilir (Ayarlar → Uygulamalar → Chrome → İzinler).';
+  const BLE_PICK = 'Listeden doğru cihazı seçtiğinizden emin olun. Telsizin Bluetooth adı değiştirilmiş olabilir (ör. MURATOZ_N76); ada göre süzülmez, tüm cihazlar listelenir.';
+
+  /**
+   * Web Bluetooth hatasını okunaklı Türkçe açıklamaya çevirir. phase: 'pick' (requestDevice), 'open' (bağlanma/servis/bildirim) veya 'write'.
+   * → { kind, title, detail, causes[] }; kind: cancel | timeout | lost | pairing | no-service | security | unsupported | open
+   */
+  function explainBleError(e, phase) {
+    const src = (e && e.cause) || e;   // annotateBleError'ın sardığı özgün hata varsa ayrıntıda o gösterilir
+    const name = (src && src.name) || 'Error';
+    const msg = (src && src.message) || String(src);
+    const detail = (name !== 'Error' ? name + ': ' : '') + msg;
+    const mk = (kind, title, causes) => ({ kind, title, detail, causes });
+    if (e && e.bleKind === 'pairing') return mk('pairing', 'Eşleştirme gerekiyor (GATT yetki hatası).', [BLE_PAIR, BLE_APP, BLE_RESTART]);
+    if (name === 'NotFoundError' && phase === 'pick') return mk('cancel', 'Cihaz seçilmedi.', []);
+    if (name === 'TimeoutError') return mk('timeout', 'Bluetooth bağlantısı zamanında kurulamadı.', [
+      'Telsiz kapalı veya menzil dışında olabilir, ya da Bluetooth\'u kapalıdır. Telsizi açın, telefona yaklaştırın ve tekrar deneyin.',
+      BLE_APP, BLE_PAIR, BLE_RESTART,
+    ]);
+    if (name === 'ConnectionLost') return mk('lost', 'Bağlantı koptu.', [
+      'Telsiz kapanmış, yeniden başlamış veya menzil dışına çıkmış olabilir. Telsizi kontrol edip yeniden "Bağlan"a basın.',
+      BLE_APP, BLE_PAIR,
+    ]);
+    if (/authenticat|encrypt|insufficient|bond|pairing|not permitted/i.test(msg)) return mk('pairing', 'Eşleştirme gerekiyor (GATT yetki hatası).', [BLE_PAIR, BLE_APP, BLE_RESTART]);
+    if (/disconnected/i.test(msg) && (name === 'InvalidStateError' || name === 'NetworkError')) return mk('lost', 'Bağlantı koptu.', [
+      'Telsiz kapanmış, yeniden başlamış veya menzil dışına çıkmış olabilir. Telsizi kontrol edip yeniden "Bağlan"a basın.',
+      BLE_APP, BLE_PAIR,
+    ]);
+    if (name === 'NotFoundError' && (e.noService || /service|characteristic/i.test(msg))) return mk('no-service', 'Seçilen cihazda telsizin GAIA servisi bulunamadı.', [
+      BLE_PICK, 'Telsizin yazılımı bu servisi sunmuyor olabilir.', BLE_RESTART,
+    ]);
+    if (name === 'SecurityError' || name === 'NotAllowedError') return mk('security', 'Tarayıcı bu sayfaya Bluetooth izni vermedi.', [
+      'Sayfa HTTPS veya localhost üzerinden açılmalıdır.',
+      'Tarayıcının site ayarlarında Bluetooth iznini kontrol edin; ' + BLE_PERM,
+    ]);
+    if (name === 'NotSupportedError') return mk('unsupported', 'Bu cihaz veya tarayıcı Web Bluetooth işlemini desteklemiyor.', [
+      'Android\'de Chrome kullanın; iPhone/iPad için Web Bluetooth destekli bir tarayıcı gerekir.', BLE_PERM,
+    ]);
+    return mk('open', 'Telsize Bluetooth (BLE) ile bağlanılamadı.', [BLE_APP, BLE_PAIR, BLE_RESTART, BLE_PERM, BLE_PICK]);
+  }
+
+  /** Yazma sırasındaki hatayı kullanıcıya anlamlı hale getirir (eşleştirme / kopma); diğerleri aynen geçer. */
+  function annotateBleError(e) {
+    const info = explainBleError(e, 'write');
+    if (info.kind !== 'pairing' && info.kind !== 'lost') return e;
+    const ne = new Error(info.title + ' ' + info.causes[0]);
+    ne.name = (e && e.name) || 'Error';
+    ne.bleKind = info.kind;
+    ne.cause = e;
+    return ne;
+  }
+
+  function raceTimeout(promise, ms, onTick) {
+    let timer = null, ticker = null;
+    const started = Date.now();
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const e = new Error('Bağlantı ' + Math.round(ms / 1000) + ' sn içinde kurulamadı');
+        e.name = 'TimeoutError';
+        reject(e);
+      }, ms);
+    });
+    if (onTick) ticker = setInterval(() => onTick(Math.floor((Date.now() - started) / 1000)), 1000);
+    return Promise.race([promise, timeout]).finally(() => { clearTimeout(timer); clearInterval(ticker); });
+  }
+
+  const lostError = () => Object.assign(new Error('Bluetooth bağlantısı koptu'), { name: 'ConnectionLost', bleKind: 'lost' });
+
+  /**
+   * Seçilmiş BluetoothDevice'a bağlanır: GATT bağlantısı, servis/karakteristik bulma (GAIA, yoksa Benshi), bildirimleri açma
+   * (ilk yazmadan önce). opts: { onData(u8), onDisconnect(), onTick(sn), timeoutMs }. Başarısızlıkta kaynakları bırakır.
+   * → { profile, writeUuid, notifyUuid, write(u8), close() }. write: karakteristik yanıtlı yazmayı destekliyorsa tek seferde
+   * (uzun yazma), yoksa 20 baytlık parçalarla sırayla; hiçbir koşulda yeniden denemez.
+   */
+  async function openBleLink(device, opts) {
+    const o = opts || {};
+    const timeoutMs = o.timeoutMs || CONNECT_TIMEOUT_MS;
+    const st = { aborted: false, up: false, notify: null, handler: null };
+    const dropGatt = () => { try { if (device.gatt) device.gatt.disconnect(); } catch (_) {} };
+    const onGone = () => { const was = st.up; st.up = false; if (was && o.onDisconnect) o.onDisconnect(); };
+    device.addEventListener('gattserverdisconnected', onGone);
+    const cleanup = async () => {
+      st.up = false;
+      device.removeEventListener('gattserverdisconnected', onGone);
+      if (st.notify) {
+        try { st.notify.removeEventListener('characteristicvaluechanged', st.handler); } catch (_) {}
+        try { await st.notify.stopNotifications(); } catch (_) {}
+        st.notify = null;
+      }
+      dropGatt();
+    };
+    const chk = () => { if (st.aborted) { dropGatt(); throw Object.assign(new Error('iptal edildi'), { name: 'AbortError' }); } };
+    const notFound = text => Object.assign(new Error(text), { name: 'NotFoundError', noService: true });
+
+    const work = (async () => {
+      const server = await device.gatt.connect(); chk();
+      let service = null, profile = null;
+      for (const p of BLE_PROFILES) {
+        try { service = await server.getPrimaryService(p.service); profile = p; break; }
+        catch (e) { chk(); if (!(e && e.name === 'NotFoundError')) throw e; }
+      }
+      if (!service) throw notFound('Telsizin GAIA servisi bulunamadı (00001100 ve Benshi servisleri yok)');
+      chk();
+      let write = null;
+      for (const u of profile.writes) {
+        try { write = await service.getCharacteristic(u); break; }
+        catch (e) { chk(); if (!(e && e.name === 'NotFoundError')) throw e; }
+      }
+      if (!write) throw notFound('Yazma karakteristiği bulunamadı (' + profile.writes.join(', ') + ')');
+      let notify;
+      try { notify = await service.getCharacteristic(profile.notify); }
+      catch (e) { chk(); throw (e && e.name === 'NotFoundError') ? notFound('Bildirim karakteristiği bulunamadı (' + profile.notify + ')') : e; }
+      chk();
+      st.handler = ev => {
+        const v = ev.target.value;
+        if (o.onData) o.onData(new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)));
+      };
+      notify.addEventListener('characteristicvaluechanged', st.handler);
+      st.notify = notify;
+      await notify.startNotifications(); chk();
+      return { profile: profile.name, write, notify };
+    })();
+    work.catch(() => {});
+
+    let r;
+    try { r = await raceTimeout(work, timeoutMs, o.onTick); }
+    catch (e) { st.aborted = true; await cleanup(); throw e; }
+    st.up = true;
+
+    const ch = r.write;
+    return {
+      profile: r.profile,
+      writeUuid: ch.uuid,
+      notifyUuid: r.notify.uuid,
+      writeMode: ch.properties.write ? 'response' : ch.properties.writeWithoutResponse ? 'chunked' : 'none',
+      async write(bytes) {
+        if (!st.up) throw lostError();
+        try {
+          if (ch.properties.write) {
+            if (typeof ch.writeValueWithResponse === 'function') await ch.writeValueWithResponse(bytes);
+            else await ch.writeValue(bytes);
+          } else if (ch.properties.writeWithoutResponse) {
+            for (let i = 0; i < bytes.length; i += BLE_CHUNK) {
+              if (!st.up) throw lostError();
+              await ch.writeValueWithoutResponse(bytes.slice(i, i + BLE_CHUNK));
+            }
+          } else throw new Error('Yazma karakteristiği yazmayı desteklemiyor');
+        } catch (e) { throw annotateBleError(e); }
+      },
+      close: cleanup,
+    };
+  }
+
   /* ---- Sahte telsiz ---- */
 
   const synth = (seed, n) => Uint8Array.from({ length: n }, (_, i) => (seed * 7 + i * 13 + 1) & 0xff);
@@ -611,5 +790,7 @@
     textWidthPx, validateBootMessage, wrapBootMessage, bootLayout, charWidthPx,
     makeRestoreJson, makeBackupJson, parseBackupFile,
     Radio, createSimulator, defaultBlob, CONNECT_TIMEOUT_MS, explainPortError, openPort, closeSerial,
+    BLE_SERVICE_GAIA, BLE_CHAR_WRITE, BLE_CHAR_WRITE_ALT, BLE_CHAR_NOTIFY, BLE_SERVICE_BENSHI, BLE_CHAR_BENSHI_WRITE, BLE_CHAR_BENSHI_NOTIFY,
+    BLE_CHUNK, bleRequestOptions, explainBleError, openBleLink,
   };
 });

@@ -1,6 +1,6 @@
 # VGC VR-N76 Bluetooth Adı ve Açılış Mesajı
 
-VGC VR-N76 telsizinin **Bluetooth adını** (varsayılan `VR-N76`) ve **açılış mesajını** bilgisayardan, tarayıcı üzerinden değiştirmek; telsiz bilgisini okumak ve **salt okunur tam yedek** almak için araç.
+VGC VR-N76 telsizinin **Bluetooth adını** (varsayılan `VR-N76`) ve **açılış mesajını** bilgisayardan veya **telefondan**, tarayıcı üzerinden değiştirmek; telsiz bilgisini okumak ve **salt okunur tam yedek** almak için araç.
 
 **Sayfa:** https://mozbey.github.io/VGC-VR-N76-Bluetooth-Ad-Degistirme/
 
@@ -10,7 +10,7 @@ VGC VR-N76 telsizinin **Bluetooth adını** (varsayılan `VR-N76`) ve **açılı
 
 | Adım | Ne | Telsize |
 |---|---|---|
-| 1 Bağlan | Bluetooth COM portu (Web Serial) veya simülatör | - |
+| 1 Bağlan | Bluetooth COM portu (Web Serial, bilgisayar) veya **BLE (Web Bluetooth, telefon/tablet)** veya simülatör | - |
 | 2 Telsiz bilgisi | Ürün, donanım, yazılım (firmware) numarası, Bluetooth adı, açılış mesajı | yalnız okur |
 | 3 Yedek | Yazma öncesi zorunlu küçük yedek + isteğe bağlı **tam yedek** (JSON) | yalnız okur |
 | 4 Bluetooth adı | Yeni ad yaz, geri oku, doğrula | yazar |
@@ -30,7 +30,7 @@ Telsizin yayınladığı Bluetooth adı (Classic ve BLE) sabit bir metin değild
 - Değişiklik kalıcıdır; yeni Bluetooth adı telsiz **kapatılıp açılınca** görünür.
 - Her zaman geri alınabilir (yedek + "Geri alma").
 
-Sayfa telsizle, Windows'un Bluetooth **giden COM portu** üzerinden Web Serial ile konuşur. Teknik ayrıntı: [docs/PROTOKOL.md](docs/PROTOKOL.md).
+Bilgisayarda sayfa telsizle, Windows'un Bluetooth **giden COM portu** üzerinden Web Serial ile konuşur; telefonda **BLE (Web Bluetooth)** ile. Teknik ayrıntı: [docs/PROTOKOL.md](docs/PROTOKOL.md).
 
 ## Kullanım
 
@@ -43,6 +43,18 @@ Sayfa telsizle, Windows'un Bluetooth **giden COM portu** üzerinden Web Serial i
 Sayfadaki **Simülatör** modu telsize hiçbir şey göndermeden tüm akışı (okuma, tam yedek, yazma, geri alma) denemenizi sağlar. Simülatörün cihaz bilgisi, DID ve açılış mesajı gerçek biçimdedir; diğer okuma yanıtları yapay baytlardır.
 
 Ad kuralları: 1–16 karakter; `A-Z a-z 0-9`, boşluk, `-` ve `_`. Türkçe harf (ş, ı, ğ…) ikisinde de yok.
+
+### Telefon / tablet (Android Chrome, BLE)
+
+Telefonlarda Web Serial yalnız USB seri aygıtlarını destekler, Bluetooth COM portu yoktur; bu yüzden telefonda **BLE** taşıyıcısı kullanılır. Sayfa dokunmatik cihazda varsayılan olarak BLE'yi seçer.
+
+1. **Android'de Chrome** ile sayfayı açın. Telefonda Bluetooth açık olsun (Chrome için konum izni ve konum hizmeti de gerekebilir).
+2. **VERO HT** uygulamasını ve telsize bağlı diğer uygulamaları tamamen kapatın: telsiz aynı anda tek BLE istemcisi kabul eder. Telsizin Bluetooth'u açık olsun.
+3. **Bağlantı türü: BLE (telefon/tablet)** → **Bağlan** → listeden telsizi seçin. Telsizin Bluetooth adı değiştirilmiş olabileceği için (ör. `MURATOZ_N76`) ada göre süzülmez; tüm Bluetooth cihazları listelenir.
+4. Telsiz komutları eşleştirilmiş (bonded) bağlantı ister. İlk komutta Android bir **eşleştirme penceresi** açabilir; onaylayın. Olmazsa telefonun Bluetooth ayarlarından telsizin eski eşleşmesini "unut" deyip yeniden deneyin.
+5. Sonrası bilgisayardakiyle aynıdır: **Telsizden oku** → yedek → yaz.
+
+Kısıtlar: **iPhone/iPad'deki Safari Web Bluetooth'u (ve Web Serial'i) desteklemez**; Web Bluetooth destekli bir tarayıcı gerekir. Firefox da desteklemez. Sayfa tarayıcı desteklemediğinde ilgili seçeneği pasif yapar ve nedenini yazar; simülatör her tarayıcıda çalışır. Web Bluetooth yalnız HTTPS veya localhost üzerinde çalışır.
 
 ### Açılış mesajı kuralları
 
@@ -79,6 +91,16 @@ Başarısız denemeden sonra sayfa port kilitlerini bırakıp portu kapatmayı d
 - **Port seçici iptal edilirse** sayfa yalnızca "Port seçilmedi." der.
 - **Bağlantı koparsa** (telsiz kapandı, menzil dışı, port kayboldu) sayfa arayüzü sıfırlar ve bunu bildirir; yeniden **Bağlan**'a basın.
 
+**BLE (telefon) bağlanamıyor veya komut hata veriyor.** Sayfa hatanın türüne göre (eşleştirme, servis bulunamadı, zaman aşımı, kopma, izin) olası nedenleri listeler. Genel liste:
+
+1. **Eşleştirme gerekiyor** (GATT "Insufficient authentication/encryption" benzeri hata): ilk komutta çıkan Android eşleştirme penceresini onaylayın; olmazsa telefonun Bluetooth ayarlarından telsizi **unutup** yeniden eşleştirin. Eşleştirme hatasında kalan okumalar denenmez; yazma komutları hiçbir koşulda otomatik yeniden denenmez.
+2. **VERO HT** uygulamasını ve telsize bağlı diğer uygulamaları kapatın (tek BLE istemcisi).
+3. Telsizin Bluetooth'unu kapatıp açın (veya telsizi kapatıp açın).
+4. Telefonda Bluetooth açık olsun; Android'de Chrome için konum izni ve konum hizmeti gerekebilir.
+5. Listede doğru cihazı seçtiğinizden emin olun; "Seçilen cihazda GAIA servisi bulunamadı" yanlış cihazın göstergesidir.
+
+60 sn içinde bağlanılamazsa sayfa zaman aşımı bildirir ve GATT bağlantısını keser; **Aynı cihazla tekrar dene** ve **Başka cihaz seç…** düğmeleri vardır. Bağlantı koparsa (`gattserverdisconnected`) arayüz sıfırlanır ve bildirilir.
+
 ## Güvenlik
 
 - Yazma, yedek dosyası indirilmeden ve risk kutusu işaretlenmeden açılmaz.
@@ -101,6 +123,8 @@ Başarısız denemeden sonra sayfa port kilitlerini bırakıp portu kapatmayı d
 | `GET_DEV_INFO`, `GET_MSG` ve tam yedekteki tüm salt okunur komutlar (kanal 0–31 dahil), Python sondasıyla | gerçek VR-N76'da yalnız okuma olarak doğrulandı |
 | Bu web sayfasının yeni yolları (telsiz bilgisi, açılış mesajı yazma/geri alma, tam yedek) | **yalnız simülatör ve birim testleriyle** doğrulandı; gerçek telsize bu sayfadan yazılmadı/okunmadı |
 | Bu web sayfasının Bluetooth adı yazma yolu | simülatör ve birim testleriyle doğrulandı; gerçek telsize bu sayfadan yazılmadı |
+| **BLE (Web Bluetooth) taşıyıcısı**: GATT bağlanma, servis/karakteristik bulma, parçalı bildirimler, yanıtlı/parçalı yazma, hata açıklamaları | HTCommander "web" profili ve resmî uygulama analizinden uyarlandı; **yalnız sahte `navigator.bluetooth` nesneleri, simülatör ve birim testleriyle** doğrulandı. **Gerçek telsizde BLE komutu bu depodan henüz denenmedi** (telefonla denenecek; sonuç sonra eklenecek). Önceki kayıt: PC taramamızda eşleştirme yapılmadığı için BLE yazma ATT hatası 5 (yetersiz kimlik doğrulama) verdi |
+| Mobil arayüz (≥44 px dokunma hedefleri, ≥16 px alan yazısı, 360/390/412 px) | masaüstü tarayıcıda dar pencere emülasyonuyla denendi; gerçek telefonda denenmedi |
 | Windows Classic listesi | önbellek nedeniyle eski adı gösterebilir |
 | 10 karakterden uzun ad; 50 baytlık açılış mesajı; boş açılış mesajı | gerçek telsizde denenmedi (boş mesaj bu araçta yazılmaz) |
 | Açılış mesajı ekran düzeni (satır sonu ile çok satır, orantılı yazı tipi, 155 px taşma, 18 px aralık) | kural telsiz yazılımının kod analizinden. **Gerçek VR-N76'da doğrulandı:** 5 satırlık mesaj (web sayfasından yazıldı) tüm satırlarıyla düzgün göründü; `TA2BI_N76` (71 px) görünüyor, 28 karakterlik tek satır (202 px) görünmüyor. Piksel sayıları, ortalama ve dikey düzen ayrıntısı ayrıca ölçülmedi |

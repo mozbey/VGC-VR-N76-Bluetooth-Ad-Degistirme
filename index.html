@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VGC VR-N76 Bluetooth Adı Değiştirme</title>
+<style>
+:root {
+  --bg: #f3f2ee; --panel: #ffffff; --ink: #1d1f22; --muted: #6b6f76; --line: #dcdad3;
+  --accent: #2f6fdb; --accent-ink: #ffffff; --bad: #c8372d; --good: #23843b; --warn: #b7791f;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root { --bg: #17181b; --panel: #202227; --ink: #e6e6e3; --muted: #9a9ea6; --line: #33363d; --accent: #5b8ef0; --good: #4cc26a; --bad: #ef6a5e; --warn: #e0a64a; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+header a { margin-left: auto; color: var(--accent); text-decoration: none; font-size: 13px; }
+main { max-width: 820px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.card h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 650; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.note { color: var(--muted); font-size: 12.5px; margin: 6px 0; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; margin-top: 8px; }
+.kv > div:nth-child(odd) { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+button, input[type=text] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 11px; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type=text] { width: 15em; font-family: var(--mono); }
+a { color: var(--accent); }
+.risk { border: 3px solid var(--bad); border-radius: 10px; padding: 12px 16px; background: color-mix(in srgb, var(--bad) 9%, var(--panel)); }
+.risk h2 { margin: 0 0 6px; font-size: 18px; color: var(--bad); text-transform: none; letter-spacing: 0; }
+.risk p, .risk li { margin: 5px 0; font-weight: 600; }
+.risk ul { margin: 4px 0; padding-left: 20px; }
+.status { font-size: 13px; }
+.ok { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.checks { display: grid; gap: 6px; margin: 10px 0; }
+.checks label { display: flex; gap: 8px; align-items: flex-start; }
+.dl { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dl a { border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-weight: 600; text-decoration: none; }
+.banner { border-left: 3px solid var(--good); padding: 8px 12px; margin-top: 10px; background: color-mix(in srgb, var(--good) 9%, transparent); border-radius: 4px; }
+.banner.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.locked { opacity: .5; pointer-events: none; }
+#log { height: 150px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; margin: 0; }
+ol.adim { margin: 6px 0; padding-left: 20px; } ol.adim li { margin: 3px 0; }
+footer { text-align: center; color: var(--muted); font-size: 12.5px; padding: 8px 16px 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VGC VR-N76 · Bluetooth Adı Değiştirme</h1>
+  <a href="https://github.com/mozbey/VGC-VR-N76-Bluetooth-Ad-Degistirme">GitHub</a>
+</header>
+<main>
+  <section class="risk" role="alert">
+    <h2>⚠ DİKKAT: KENDİ RİSKİNİZLE KULLANIN</h2>
+    <ul>
+      <li>Bu sayfa telsizin kalıcı belleğine (PS 0xBD ve EEPROM aynası) yazar. Yazmadan önce mevcut değer <b>yedek dosyası</b> olarak indirilir; yedeği saklayın.</li>
+      <li>Bu çalışma üreticiden bağımsızdır, hiçbir garanti verilmez. Telsizinizde oluşabilecek her türlü sonuç size aittir.</li>
+      <li>Yalnızca <b>VGC VR-N76</b> için yazıldı ve denendi. Başka model için kullanmayın.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Başlamadan önce</h2>
+    <ol class="adim">
+      <li>Telsizi bilgisayarla <b>Bluetooth'tan eşleştirin</b>. Telefondaki resmî uygulamayı ve HTCommander gibi programları kapatın (telsiz aynı anda tek seri bağlantı kabul eder).</li>
+      <li>Windows'ta bir <b>giden COM portu</b> olmalı: <i>Ayarlar → Bluetooth ve cihazlar → Cihazlar → Diğer Bluetooth ayarları → COM Bağlantı Noktaları → Ekle → Giden</i>, telsizi seçin, hizmet olarak <b>SPP Dev</b>. Çoğu zaman Windows bunu eşleştirmede kendisi oluşturur ("Bluetooth bağlantısı üzerinden Standart Seri (COM…)").</li>
+      <li><b>Chrome</b> veya <b>Edge</b> (masaüstü) kullanın. Firefox ve Safari Web Serial'i desteklemez.</li>
+      <li>Bu sayfa bilgisayarınızdan hiçbir veri göndermez; her şey tarayıcıda ve COM portu üzerinden telsizle olur.</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>1 · Bağlantı</h2>
+    <div class="row" style="gap:16px">
+      <label><input type="radio" name="mode" value="serial" checked> Gerçek telsiz (Bluetooth COM portu)</label>
+      <label><input type="radio" name="mode" value="sim"> Simülatör (deneme, telsize dokunmaz)</label>
+    </div>
+    <p class="note warn" id="noSerial" hidden>Bu tarayıcıda Web Serial yok. Gerçek telsiz için masaüstünde Chrome veya Edge kullanın; simülatör her tarayıcıda çalışır.</p>
+    <p class="note">Bağlan'a basınca listeden telsize ait COM portunu seçin. Port açılırken Bluetooth bağlantısı kurulur, birkaç saniye sürebilir.</p>
+    <div class="row">
+      <button class="primary" id="connectBtn">Bağlan</button>
+      <button id="disconnectBtn" disabled>Bağlantıyı kes</button>
+      <span class="status" id="status">Bağlı değil</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2 · Mevcut adı oku ve yedekle</h2>
+    <div class="row"><button id="readBtn" disabled>Telsizden oku</button></div>
+    <div class="kv" id="info"><div>Durum</div><div>Bağlandıktan sonra okunur</div></div>
+    <div class="dl" id="backupDl"></div>
+    <p class="note" id="backupNote" hidden><b>Yedek dosyasını indirin</b> (yukarıdaki bağlantıya tıklayın); yazma ancak bundan sonra açılır.</p>
+  </section>
+
+  <section class="card locked" id="writeCard">
+    <h2>3 · Yeni adı yaz</h2>
+    <div class="row">
+      <label>Yeni Bluetooth adı <input type="text" id="newName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="ör. TA2BI_N76"></label>
+      <span class="status" id="nameMsg"></span>
+    </div>
+    <p class="note">En çok 16 karakter; harf (A-Z, a-z), rakam, boşluk, "-" ve "_". Türkçe harf (ş, ı, ğ…) kullanılamaz.</p>
+    <div class="kv"><div>Gönderilecek</div><div class="mono" id="preview">-</div></div>
+    <div class="checks">
+      <label class="warn" id="foreignRow" hidden><input type="checkbox" id="foreignChk"> Bu telsizin kimlik alanı incelenen VR-N76'dan farklı; yine de yazmak istiyorum.</label>
+      <label><input type="checkbox" id="riskChk"> Kalıcı bir değişiklik yaptığımı, yedeği kaydettiğimi ve riski kendimin üstlendiğimi onaylıyorum.</label>
+    </div>
+    <div class="row"><button class="danger" id="writeBtn" disabled>Adı yaz</button><span class="status" id="writeStatus"></span></div>
+    <div id="result"></div>
+  </section>
+
+  <section class="card locked" id="restoreCard">
+    <h2>Geri alma</h2>
+    <p class="note">Bu oturumda okunan ilk değere (yedek) döner. Başka bir oturumdan yedek dosyanız varsa onu da seçebilirsiniz; kimlik alanları telsizinkiyle aynı olmalıdır.</p>
+    <div class="row">
+      <button id="restoreBtn" disabled>İlk değere dön</button>
+      <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+      <button id="restoreFileBtn" disabled>Yedek dosyasından dön…</button>
+      <span class="status" id="restoreStatus"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Günlük</h2>
+    <pre id="log" class="mono"></pre>
+  </section>
+</main>
+<footer>
+  Bu çalışma <b>TA2BI</b> ve <b>TA4OHN</b>'nin ortak çalışmasıdır · MIT lisansı: kullanırken bu adları belirtin ·
+  <a href="https://github.com/mozbey/VGC-VR-N76-Bluetooth-Ad-Degistirme">Kaynak ve teknik ayrıntı</a>
+</footer>
+
+<script src="n76bt.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const N = window.N76BT;
+let port = null, reader = null, writer = null, radio = null, sim = null;
+let busy = false, original = null, current = null, backupSaved = false, foreign = false;
+
+function log(s) { $('log').textContent += new Date().toLocaleTimeString('tr-TR') + '  ' + s + '\n'; $('log').scrollTop = $('log').scrollHeight; }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function setStatus(s, cls) { $('status').textContent = s; $('status').className = 'status ' + (cls || ''); }
+const mode = () => document.querySelector('input[name=mode]:checked').value;
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); };
+
+function refresh() {
+  const on = !!radio;
+  $('connectBtn').disabled = on || busy;
+  $('disconnectBtn').disabled = !on || busy;
+  $('readBtn').disabled = !on || busy;
+  document.querySelectorAll('input[name=mode]').forEach(r => r.disabled = on || busy);
+  const ready = on && original && backupSaved;
+  $('writeCard').classList.toggle('locked', !ready);
+  $('restoreCard').classList.toggle('locked', !ready);
+  $('restoreBtn').disabled = !ready || busy;
+  $('restoreFileBtn').disabled = !ready || busy;
+  $('backupNote').hidden = !(on && original && !backupSaved);
+  validate();
+}
+
+function validate() {
+  const name = $('newName').value;
+  const err = name ? N.validateName(name) : null;
+  $('nameMsg').textContent = !name ? '' : err ? err : '✓ geçerli';
+  $('nameMsg').className = 'status ' + (err ? 'bad' : 'ok');
+  if (name && !err && current) $('preview').textContent = N.toHex(N.buildFrame(N.GROUP_BASIC, N.CMD_SET_DID, N.withModel(current, name)));
+  else $('preview').textContent = '-';
+  $('writeBtn').disabled = busy || !radio || !original || !backupSaved || !name || !!err || !$('riskChk').checked || (foreign && !$('foreignChk').checked);
+}
+
+function showInfo(blob) {
+  const d = N.parseDid(blob);
+  $('info').innerHTML =
+    '<div>Bluetooth adı (model alanı)</div><div><b>' + esc(d.model || '(boş)') + '</b></div>' +
+    '<div>Kimlik (id16)</div><div class="mono">' + esc(d.id) + '</div>' +
+    '<div>Satıcı</div><div class="mono">' + d.vendor + '</div>' +
+    '<div>Ham değer (34 bayt)</div><div class="mono">' + N.toHex(blob) + '</div>';
+}
+
+/* ---- bağlantı ---- */
+async function connect() {
+  busy = true; refresh(); setStatus('Bağlanıyor…');
+  try {
+    if (mode() === 'sim') {
+      sim = N.createSimulator(N.defaultBlob('VR-N76'));
+      radio = new N.Radio(sim.io); sim.radio = radio;
+      log('Simülatör başlatıldı (gerçek telsize hiçbir şey gönderilmiyor).');
+    } else {
+      port = await navigator.serial.requestPort();
+      log('Port açılıyor (Bluetooth bağlantısı kurulur, birkaç saniye sürebilir)…');
+      await port.open({ baudRate: 115200 });
+      writer = port.writable.getWriter();
+      radio = new N.Radio({ write: u8 => writer.write(u8) });
+      reader = port.readable.getReader();
+      (async () => {
+        try { for (;;) { const { value, done } = await reader.read(); if (done) break; if (value) radio.feed(value); } }
+        catch (e) { if (radio) log('Okuma durdu: ' + e.message); }
+      })();
+      log('Port açık.');
+    }
+    setStatus('Bağlı', 'ok');
+  } catch (e) {
+    log('Bağlanamadı: ' + e.message); setStatus('Bağlanamadı: ' + e.message, 'bad');
+    await teardown();
+  } finally { busy = false; refresh(); }
+}
+
+async function teardown() {
+  radio = null; sim = null; original = null; current = null; backupSaved = false; foreign = false;
+  try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) {}
+  try { if (writer) writer.releaseLock(); } catch (e) {}
+  try { if (port) await port.close(); } catch (e) {}
+  reader = writer = port = null;
+  $('info').innerHTML = '<div>Durum</div><div>Bağlandıktan sonra okunur</div>';
+  $('backupDl').innerHTML = ''; $('result').innerHTML = ''; $('foreignRow').hidden = true;
+  $('riskChk').checked = false; $('foreignChk').checked = false;
+}
+
+/* ---- okuma ve yedek ---- */
+async function readNow() {
+  busy = true; refresh();
+  try {
+    const first = !original;
+    current = await radio.getDid();
+    showInfo(current);
+    const d = N.parseDid(current);
+    log('Okundu: ad="' + d.model + '", id="' + d.id + '", satıcı=' + d.vendor);
+    if (first) {
+      original = current.slice();
+      foreign = d.id !== N.KNOWN_ID16 || d.vendor !== 1;
+      $('foreignRow').hidden = !foreign;
+      if (foreign) log('Uyarı: kimlik alanı incelenen VR-N76\'dan farklı.');
+      makeBackupLink();
+    }
+  } catch (e) { log('Okuma hatası: ' + e.message); setStatus(e.message, 'bad'); }
+  finally { busy = false; refresh(); }
+}
+
+function makeBackupLink() {
+  const d = N.parseDid(original);
+  const json = JSON.stringify({
+    arac: 'VGC VR-N76 Bluetooth Adi Degistirme (TA2BI, TA4OHN)', zaman: new Date().toISOString(),
+    get_did_payload: N.toHex(original), id: d.id, model: d.model, vendor: d.vendor,
+  }, null, 1);
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  const name = 'vr-n76-bt-ad-yedek-' + stamp() + '.json';
+  const a = document.createElement('a'); a.href = url; a.download = name; a.textContent = 'Yedeği indir (' + name + ')';
+  a.addEventListener('click', () => { backupSaved = true; log('Yedek indirildi: ' + name); refresh(); });
+  $('backupDl').innerHTML = ''; $('backupDl').appendChild(a);
+}
+
+/* ---- yazma ---- */
+async function writeBlob(blob, label, statusEl) {
+  busy = true; refresh(); statusEl.textContent = 'Yazılıyor…'; statusEl.className = 'status';
+  try {
+    log(label + ': ' + N.toHex(blob));
+    const back = await radio.setDid(blob);
+    current = back; showInfo(back);
+    const d = N.parseDid(back);
+    log('Yazıldı ve geri okuma doğrulandı: ad="' + d.model + '"');
+    statusEl.textContent = '✓ Doğrulandı'; statusEl.className = 'status ok';
+    $('result').innerHTML = '<div class="banner"><b>Tamam.</b> Telsizde kayıtlı ad: <b>' + esc(d.model) + '</b>. Yeni ad <b>bir sonraki açılışta</b> görünür: telsizi kapatıp açın. Windows ve telefonlar eski adı önbellekten gösterebilir; Bluetooth taramasını yenileyin, gerekirse eşleşmeyi silip yeniden ekleyin.</div>';
+  } catch (e) {
+    log('HATA: ' + e.message); statusEl.textContent = e.message; statusEl.className = 'status bad';
+    $('result').innerHTML = '<div class="banner warn"><b>İşlem doğrulanamadı.</b> "Telsizden oku" ile mevcut değeri kontrol edin. Sorun sürerse yedek dosyanızla "Geri alma"yı kullanın.</div>';
+  } finally { busy = false; refresh(); }
+}
+
+$('connectBtn').onclick = connect;
+$('disconnectBtn').onclick = async () => { busy = true; refresh(); await teardown(); busy = false; setStatus('Bağlı değil'); log('Bağlantı kesildi.'); refresh(); };
+$('readBtn').onclick = readNow;
+$('newName').oninput = validate; $('riskChk').onchange = validate; $('foreignChk').onchange = validate;
+$('writeBtn').onclick = () => writeBlob(N.withModel(current, $('newName').value), 'SET_DID', $('writeStatus'));
+$('restoreBtn').onclick = () => writeBlob(original, 'GERİ ALMA (oturum yedeği)', $('restoreStatus'));
+$('restoreFileBtn').onclick = () => $('restoreFile').click();
+$('restoreFile').onchange = async ev => {
+  const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+  try {
+    const blob = N.fromHex(JSON.parse(await f.text()).get_did_payload);
+    N.parseDid(blob);
+    await writeBlob(blob, 'GERİ ALMA (' + f.name + ')', $('restoreStatus'));
+  } catch (e) { log('Yedek dosyası geçersiz: ' + e.message); $('restoreStatus').textContent = 'Yedek dosyası geçersiz'; $('restoreStatus').className = 'status bad'; }
+};
+
+$('noSerial').hidden = 'serial' in navigator;
+if (!('serial' in navigator)) { document.querySelector('input[name=mode][value=sim]').checked = true; }
+refresh();
+</script>
+</body>
+</html>

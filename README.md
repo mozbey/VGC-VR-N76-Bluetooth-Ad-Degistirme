@@ -56,6 +56,8 @@ Telsiz açılış mesajını satır sonu (`0x0A`) ile satırlara böler, her sat
 
 > **Ekran düzeni telsizin yazılımının kod analizine dayanır; cihazda bire bir test edilmedi. Önce 2 satırlık kısa bir mesajla deneyin.**
 
+Ayrıntılı analiz, piksel tablosu ve çevrimdışı denetim aracı: [docs/ACILIS_MESAJI.md](docs/ACILIS_MESAJI.md), [data/font_genislik_v150.json](data/font_genislik_v150.json), [tools/acilis_mesaji_kontrol.py](tools/acilis_mesaji_kontrol.py).
+
 ### Geri alma
 
 - Bluetooth adı ve açılış mesajı için ayrı ayrı: **İlk değere dön** (aynı oturumdaki ilk okuma) ya da önceki oturumdan indirdiğiniz yedek dosyasıyla **Yedek dosyasından dön…** Küçük yedek de tam yedek de kaynak olarak seçilebilir; dosyadaki ilgili alan yoksa işlem yapılmaz.
